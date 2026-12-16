@@ -71,6 +71,42 @@ A grid is defined by its start, goal, and obstacle cells. Coordinates and action
 
 For the controlled ablation, \method{No-feedback} starts at $k=0$ without the candidate or diagnosis; \method{Self-feedback} uses archived learned diagnoses; \method{Executor-feedback} recomputes symbolic diagnoses. All three share Repair V6, candidate rows, trace format, deterministic beam decoding and final evaluation. The treatment is feedback-selected localization together with its first-action constraint, not a checkpoint change.
 
+\begin{figure}[!ht]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize, >=Latex,
+  n/.style={draw,rounded corners=2pt,align=center,minimum height=8mm,minimum width=25mm,inner sep=3pt},
+  data/.style={n,fill=blue!7},
+  model/.style={n,fill=teal!9},
+  feedback/.style={n,fill=orange!12},
+  every path/.style={line width=.65pt}]
+\node[data] (grid) at (1.4,2.6) {6$\times$6 grid\\start, goal, obstacles};
+\node[model] (gen) at (4.7,2.6) {Generator v9\\spatially grounded trace};
+\node[data] (cand) at (8.0,2.6) {Candidate trace\\coordinates + actions};
+\draw[->] (grid)--(gen); \draw[->] (gen)--(cand);
+
+\node[model] (ver) at (3.2,1.0) {TextVerifierV9\\movement encoder + step head\\+ coordinate scorer};
+\node[model] (exe) at (6.6,1.0) {Symbolic executor\\deterministic replay};
+\node[feedback] (diag) at (10.0,1.0) {First-error diagnosis\\validity, index $k$, reason};
+\draw[->] (cand.south west) -- (ver.north);
+\draw[->] (cand.south) -- (exe.north);
+\draw[->] (ver.east) -- node[above,sloped]{Self-feedback} (diag.west);
+\draw[->] (exe.east) -- node[below,sloped]{Executor-feedback} (diag.south west);
+
+\node[data] (prefix) at (2.0,-.7) {Retain valid prefix\\resume at state $s_k$};
+\node[model] (repair) at (5.4,-.7) {Resume Repair V6\\beam-4 suffix generation};
+\node[data] (concat) at (8.7,-.7) {Prefix + generated suffix};
+\node[feedback] (final) at (12.0,-.7) {Final symbolic\\execution};
+\draw[->] (cand.south east) -- ++(0,-.55) -| (prefix.north);
+\draw[->] (diag.south) -- ++(0,-.55) -| (prefix.north east);
+\draw[->] (prefix)--(repair); \draw[->] (repair)--(concat); \draw[->] (concat)--(final);
+\end{tikzpicture}%
+}
+\caption{Module-level view of the Generate--Verify--Repair system. Self-feedback uses the learned diagnosis, whereas Executor-feedback uses deterministic replay; both condition suffix repair on the selected resume state.}
+\label{fig:gvr-architecture}
+\end{figure}
+
+
 \section{Experimental Setup}
 \textbf{Data.} The standard $6\times6$ PPNL pool contains 25,016 usable examples across 817 environments \citep{ppnlrepo,gridrepo}. Environment-level splitting yields Train 17,510/572, Dev 2,517/82 and held-out 4,989/163 (examples/environments); the sets are disjoint. ID and OOD contain 162 paired base grids each, with one and two introduced errors, respectively. Corruptions include substitution, insertion, deletion and premature stopping. ID has 119 terminal failures, 28 collisions and 15 boundary failures; all OOD candidates are terminal failures. Invalid action tokens occur in training but not these final subsets. Thus OOD describes error composition, not unseen grid size.
 
@@ -148,6 +184,45 @@ Self vs. Executor & .003906 & .03125 \\\bottomrule
 \end{tabular}
 \end{singlespace}
 \end{table}
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[x=1cm,y=3.15cm,font=\scriptsize,>=Latex]
+% Axes and light reference grid
+\draw[->] (0,0)--(0,1.12) node[above]{Success rate};
+\draw[->] (0,0)--(7.8,0);
+\foreach \y/\lab in {0/0,0.25/25,0.5/50,0.75/75,1/100}{
+  \draw[gray!35] (0,\y)--(7.55,\y);
+  \node[left] at (0,\y){\lab};
+}
+% ID bars: No-feedback, Self-feedback, Executor-feedback
+\draw[fill=gray!45,draw=gray!70] (0.75,0) rectangle (1.15,.815);
+\draw[fill=blue!55,draw=blue!75!black] (1.25,0) rectangle (1.65,.858);
+\draw[fill=teal!65!black,draw=teal!80!black] (1.75,0) rectangle (2.15,.914);
+\node[above] at (.95,.815){81.5};
+\node[above] at (1.45,.858){85.8};
+\node[above] at (1.95,.914){91.4};
+\node at (1.45,-.12){ID (single-error)};
+% OOD bars
+\draw[fill=gray!45,draw=gray!70] (4.35,0) rectangle (4.75,.815);
+\draw[fill=blue!55,draw=blue!75!black] (4.85,0) rectangle (5.25,.901);
+\draw[fill=teal!65!black,draw=teal!80!black] (5.35,0) rectangle (5.75,.938);
+\node[above] at (4.55,.815){81.5};
+\node[above] at (5.05,.901){90.1};
+\node[above] at (5.55,.938){93.8};
+\node at (5.05,-.12){OOD (double-error)};
+% Legend
+\fill[gray!45] (1.15,1.08) rectangle (1.32,1.13);
+\node[anchor=west] at (1.37,1.105){No-feedback};
+\fill[blue!55] (3.05,1.08) rectangle (3.22,1.13);
+\node[anchor=west] at (3.27,1.105){Self-feedback};
+\fill[teal!65!black] (4.95,1.08) rectangle (5.12,1.13);
+\node[anchor=west] at (5.17,1.105){Executor-feedback};
+\end{tikzpicture}
+\caption{Same-checkpoint Repair V6 ablation. Executor-feedback achieves the highest success rate on both paired splits (162 cases per split); values are percentages.}
+\label{fig:ablation-chart}
+\end{figure}
+
 
 The ablation's no-feedback outputs are identical across the paired grids because the control ignores the corrupted path. All 324 control prompts were audited for this property and for absence of feedback. Repair Train/Dev environments and base IDs have zero overlap with the test pairs. At unadjusted $\alpha=.05$, executor feedback outperforms both alternatives on both splits; self-feedback improves over no-feedback only on OOD. These paired tests are exploratory, not multiplicity-adjusted. The independently trained 122/162 no-feedback model is a separate historical baseline, not this control \citep{gridrepo}.
 
