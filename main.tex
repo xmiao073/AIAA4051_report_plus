@@ -9,6 +9,7 @@
 \usepackage{setspace}
 \usepackage{tikz}
 \usepackage{placeins}
+\usepackage{multicol}
 \usetikzlibrary{arrows.meta,positioning}
 \usepackage[hidelinks]{hyperref}
 \urlstyle{same}
@@ -86,7 +87,7 @@ For the controlled ablation, \method{No-feedback} starts at $k=0$ and receives n
 
 \begin{figure}[!ht]
 \centering
-\resizebox{.94\linewidth}{!}{%
+\resizebox{.90\linewidth}{!}{%
 \begin{tikzpicture}[font=\scriptsize, >=Latex,
   n/.style={draw,rounded corners=2pt,align=center,minimum height=8mm,text width=27mm,inner sep=3pt},
   data/.style={n,fill=blue!7},
@@ -202,7 +203,7 @@ Self vs. Executor & .003906 & .03125 \\\bottomrule
 
 \begin{figure}[!ht]
 \centering
-\begin{tikzpicture}[x=.9cm,y=2.5cm,font=\scriptsize,>=Latex]
+\begin{tikzpicture}[x=.9cm,y=2.0cm,font=\scriptsize,>=Latex]
 \draw[->] (0,0)--(0,1.12) node[above]{Success rate (\%)};
 \draw[->] (0,0)--(7.8,0);
 \foreach \y/\lab in {0/0,0.25/25,0.5/50,0.75/75,1/100}{
@@ -247,7 +248,7 @@ Figure~\ref{fig:cases} shows the two traces; U/D/L/R denote up/down/left/right.
 % The case details originate from the team's historical evaluation archive; do not publish protected rows publicly.
 \begin{figure}[!ht]
 \centering
-\begin{tikzpicture}[scale=.57, font=\small]
+\begin{tikzpicture}[scale=.48, font=\small]
 \foreach \x/\y in {2/0,0/2,2/2,3/2,0/4}{\fill[black!55] (\x,-\y) rectangle ++(1,-1);}
 \draw[step=1,gray] (0,0) grid (6,-6); \node[font=\bfseries] at (5.5,-.5){S}; \node[font=\bfseries] at (1.5,-.5){G};
 \draw[very thick,blue!70!black,-{Latex}] (5.5,-.72)--(3.5,-.72);
@@ -266,16 +267,12 @@ Figure~\ref{fig:cases} shows the two traces; U/D/L/R denote up/down/left/right.
 \caption{Archived repair cases. Gray cells are obstacles; blue is the retained prefix, green the generated suffix, and dashed red an illegal move.}
 \label{fig:cases}
 \end{figure}
-\textbf{Case 1 (successful recovery).} From $(0,5)$ to $(0,1)$, candidate $[L,L,L,L]$ hits an obstacle at step 2, $(0,2)$. Both feedback sources preserve $[L,L]$ and generate suffix $[R,D,L,L,L,U]$, reaching the goal in eight moves versus BFS six (optimality $6/8=.75$). This recovers success but adds a detour.
+\textbf{Case 1 (successful recovery).} From $(0,5)$ to $(0,1)$, candidate $[L,L,L,L]$ collides at step 2, $(0,2)$. Both feedback sources preserve $[L,L]$ and generate $[R,D,L,L,L,U]$, reaching the goal in eight moves versus BFS six (optimality .75): success is recovered with a detour.
 
-\textbf{Case 2 (failed OOD repair).} From $(1,2)$ to $(4,5)$, $[U,D]$ is legal but returns to start; the executor reports \err{goal\_not\_reached} at step 2. Repair preserves $[U,D]$ and generates $[D,D,D,R,R,R]$, which collides at $(4,4)$ on step 6. Self-feedback instead mislabels the second action (step 1) as a collision and emits an unparsable repair. The cases show that both diagnosis and suffix generation can fail; one-shot repair cannot retry.
+\textbf{Case 2 (failed OOD repair).} From $(1,2)$ to $(4,5)$, legal $[U,D]$ returns to start, triggering \err{goal\_not\_reached} at step 2. Repair preserves it and generates $[D,D,D,R,R,R]$, colliding at $(4,4)$ on step 6. Self-feedback instead mislabels step 1 as a collision and emits an unparsable repair. One-shot repair can fail at diagnosis or suffix generation and cannot retry.
 
 \section{Discussion and Conclusion}
-Executor feedback improves this Flan-T5-base pipeline, but V6 was trained on executor-localized states, so the ablation isolates inference-time routing rather than training effects. All V6 tests are \err{posthoc\_exposed\_test}; no blind test is claimed. The study uses one seed and one grid size, and the four-backbone Dev100 log is missing.
-
-Resource logs omit Verifier training time, total GPU-hours and per-call token counts. Full-run times excluding model loading were 170.74/272.83/314.73 s (generation/ID/OOD), not branch latencies; 128 tokens is only a cap. A 531.4 s CPU rerun matched Executor-feedback plans; one Self-feedback sequence differed but had the same outcome.
-
-Warehouse/GUI use would also need perception, dynamic-obstacle handling and independent safety controls. Future work is bounded iterative repair on a fresh protected set under matched budgets.
+Executor feedback improves this Flan-T5-base pipeline, but V6 was trained on executor-localized states; the ablation therefore isolates inference-time routing, not training effects. All V6 results are \err{posthoc\_exposed\_test}, not a blind test. Limitations include one seed, one grid size, and a missing four-backbone Dev100 log. Resource records omit Verifier time, total GPU-hours and per-call tokens. Full-run times were 170.74/272.83/314.73 s (generation/ID/OOD), not branch latencies; 128 is a token cap. A 531.4 s CPU rerun matched Executor-feedback plans; one Self-feedback sequence differed but had the same outcome. Warehouse/GUI use additionally requires perception, dynamic-obstacle handling and independent safety controls; future work is bounded iterative repair on a fresh protected set.
 
 \section*{Individual Contributions and AI Use}
 \begin{singlespace}\small
@@ -290,6 +287,9 @@ AI use: ChatGPT assisted with repository/code review, evidence synthesis, drafti
 \setlength{\bibsep}{-0.5pt}
 \setlength{\bibhang}{0.8em}
 \bibliographystyle{plainnat}
+\begin{multicols}{2}
+\interlinepenalty=10000
 \bibliography{reference}
+\end{multicols}
 \end{singlespace}
 \end{document}
