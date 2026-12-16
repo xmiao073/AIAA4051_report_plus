@@ -8,6 +8,7 @@
 \usepackage{microtype}
 \usepackage{setspace}
 \usepackage{tikz}
+\usepackage{placeins}
 \usetikzlibrary{arrows.meta,positioning}
 \usepackage[hidelinks]{hyperref}
 \urlstyle{same}
@@ -58,17 +59,18 @@ The research challenge is error propagation: after the first failed transition, 
 \begin{tikzpicture}[font=\small, node distance=4mm, >=Latex, b/.style={draw,rounded corners=2pt,align=center,inner sep=4pt}, every path/.style={line width=.55pt}]
 \node[b] (g) {Grid};
 \node[b,right=of g] (gen) {Generator v9};
-\node[b,right=of gen] (p) {Candidate path};
+\node[b,right=of gen] (p) {Candidate path\\+ shared grid context};
 \node[b,below left=7mm and -4mm of p] (v) {TextVerifierV9};
 \node[b,below right=7mm and -4mm of p] (e) {Symbolic executor};
 \node[b,below=19mm of p] (r) {Resume Repair V6\\preserve prefix + generate suffix};
 \node[b,below=of r] (f) {Final executor evaluation};
 \draw[->] (g)--(gen); \draw[->] (gen)--(p); \draw[->] (p)--(v); \draw[->] (p)--(e);
+\draw[->,dashed] (g.north) to[out=90,in=90,looseness=1.1] node[pos=.5,above,font=\scriptsize,fill=white]{shared grid context} (p.north);
 \draw[->] (v)--(r); \draw[->] (e)--(r); \draw[->] (r)--(f);
 \draw[->] (p.east)--++(23mm,0) node[midway,above,font=\scriptsize]{Direct} |- (f.east);
 \end{tikzpicture}%
 }
-\caption{End-to-end pipeline. The direct branch bypasses feedback and repair. The two repair branches reuse the same initial candidate.}
+\caption{End-to-end pipeline. The original grid context is shared with verification, execution and repair. The direct branch bypasses feedback and repair; both repair branches reuse the same candidate.}
 \label{fig:pipeline}
 \end{figure}
 
@@ -93,24 +95,25 @@ For the controlled ablation, \method{No-feedback} starts at $k=0$ and receives n
   every path/.style={line width=.6pt}]
 \node[data] (grid) at (0,1.8) {6$\times$6 grid\\start, goal, obstacles};
 \node[model] (gen) at (3.2,1.8) {Generator v9\\spatially grounded trace};
-\node[data] (cand) at (6.4,1.8) {Candidate trace\\coordinates + actions};
+\node[data] (cand) at (6.4,1.8) {Candidate trace + grid context\\coordinates, actions, map};
 \draw[->] (grid.east)--(gen.west);
 \draw[->] (gen.east)--(cand.west);
 
-\node[model,text width=33mm] (ver) at (3.2,.15) {Self-feedback\\TextVerifierV9\\learned first-error diagnosis};
-\node[model,text width=33mm] (exe) at (7.8,.15) {Executor-feedback\\Symbolic replay\\deterministic first-error diagnosis};
+\node[model,text width=33mm] (ver) at (3.2,.15) {Self-feedback (A)\\TextVerifierV9\\learned first-error diagnosis};
+\node[model,text width=33mm] (exe) at (7.8,.15) {Executor-feedback (B)\\Symbolic replay\\deterministic first-error diagnosis};
 \draw[->] (cand.south west)--(ver.north east);
 \draw[->] (cand.south east)--(exe.north);
+\draw[->,dashed] (grid.north) to[out=90,in=90,looseness=1.1] node[pos=.5,above,font=\tiny,fill=white]{shared grid context} (cand.north);
 
 \node[feedback,text width=39mm] (repair) at (5.3,-1.45) {Resume Repair V6\\generate suffix from $s_k$\\beam-4 decoding};
 \node[data] (final) at (9.0,-1.45) {Prefix + suffix\\Final symbolic execution};
 \draw[->] (ver.south east)--(repair.north west);
 \draw[->] (exe.south west)--(repair.north east);
-\draw[->,dashed] (cand.south) -- ++(0,-.55) -| node[pos=.25,above,font=\scriptsize]{preserved prefix} (repair.north);
+\draw[->,dashed] (cand.south) -- ++(0,-.55) -| node[pos=.25,above,font=\scriptsize]{prefix + grid} (repair.north);
 \draw[->] (repair.east)--(final.west);
 \end{tikzpicture}%
 }
-\caption{Module-level view of the Generate--Verify--Repair system. The original candidate supplies the preserved prefix, while learned self-feedback and deterministic executor feedback are alternative diagnosis sources for the same suffix-repair checkpoint.}
+\caption{Module-level data flow. The original grid is shared with both diagnosis modules and Repair. Select one diagnosis source per call: A (learned self-feedback) or B (executor feedback). Repair concatenates the preserved prefix with its generated suffix before final execution.}
 \label{fig:gvr-architecture}
 \end{figure}
 
@@ -176,6 +179,7 @@ Executor & OOD & 93.8 & 93.8 & .581 & -- & -- \\\bottomrule
 \par\footnotesize Opt. is conditional on success; learned verifier scores are not applicable to direct or oracle branches.
 \end{singlespace}
 \end{table}
+\FloatBarrier
 \textbf{Failure-type results.} On ID, Self-/Executor-feedback repair SR was 89.1\%/94.1\% for \err{goal\_not\_reached} (106/119 vs. 112/119), 67.9\%/78.6\% for \err{obstacle\_collision} (19/28 vs. 22/28), and 93.3\%/93.3\% for \err{out\_of\_bounds} (14/15 each). OOD contains only \err{goal\_not\_reached}, with 90.1\%/93.8\% repair SR (146/162 vs. 152/162). Direct success is zero for every type; direct feasibility is 100\% only for terminal failures \citep{gridrepo}.
 
 \begin{table}[!ht]
@@ -275,14 +279,16 @@ Warehouse/GUI use would also need perception, dynamic-obstacle handling and inde
 
 \section*{Individual Contributions and AI Use}
 \begin{singlespace}\small
-Yujia Wang: \todo{specific contributions}; Qingyang Li: \todo{specific contributions}; Xixi Miao: \todo{specific contributions}. Workstreams: A -- data/Executor; B -- Generator/Verifier; C -- Repair/integration/evaluation. \todo{Confirm author-to-workstream mapping.}
+Yujia Wang: \todo{contributions}; Qingyang Li: \todo{contributions}; Xixi Miao: \todo{contributions}. A/B/C workstream-to-author mapping: \todo{confirm}.
 
-ChatGPT assisted with repository/code review, evidence synthesis, drafting, editing and LaTeX; experimental numbers come from archived team reports. \todo{Confirm other AI use and final author review.}
+AI use: ChatGPT assisted with repository/code review, evidence synthesis, drafting, editing and LaTeX. \todo{Confirm additional AI use and final author review.}
 \end{singlespace}
 
-\begin{singlespace}\footnotesize
-\setlength{\bibsep}{0pt}
-\setlength{\bibhang}{1em}
+\vspace{-8pt}
+\begin{singlespace}\scriptsize
+\setstretch{0.92}
+\setlength{\bibsep}{-0.5pt}
+\setlength{\bibhang}{0.8em}
 \bibliographystyle{plainnat}
 \bibliography{reference}
 \end{singlespace}
