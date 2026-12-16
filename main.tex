@@ -113,7 +113,7 @@ For the controlled ablation, \method{No-feedback} starts at $k=0$ and receives n
 \draw[->] (repair.east)--(final.west);
 \end{tikzpicture}%
 }
-\caption{Module-level view of the Generate--Verify--Repair system. The original grid context accompanies the candidate trace into both diagnosis modules. Per repair call, exactly one diagnosis branch is selected: A (learned self-feedback) or B (deterministic executor feedback). The original candidate supplies the preserved prefix and grid context to Repair, which concatenates the prefix with its generated suffix before final symbolic execution.}
+\caption{Module-level data flow. The original grid is shared with both diagnosis modules and Repair. Select one diagnosis source per call: A (learned self-feedback) or B (executor feedback). Repair concatenates the preserved prefix with its generated suffix before final execution.}
 \label{fig:gvr-architecture}
 \end{figure}
 
