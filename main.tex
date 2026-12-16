@@ -8,6 +8,7 @@
 \usepackage{microtype}
 \usepackage{setspace}
 \usepackage{tikz}
+\usepackage{placeins}
 \usetikzlibrary{arrows.meta,positioning}
 \usepackage[hidelinks]{hyperref}
 \urlstyle{same}
@@ -97,8 +98,8 @@ For the controlled ablation, \method{No-feedback} starts at $k=0$ and receives n
 \draw[->] (grid.east)--(gen.west);
 \draw[->] (gen.east)--(cand.west);
 
-\node[model,text width=33mm] (ver) at (3.2,.15) {Self-feedback\\TextVerifierV9\\learned first-error diagnosis};
-\node[model,text width=33mm] (exe) at (7.8,.15) {Executor-feedback\\Symbolic replay\\deterministic first-error diagnosis};
+\node[model,text width=33mm] (ver) at (3.2,.15) {Self-feedback (A)\\TextVerifierV9\\learned first-error diagnosis};
+\node[model,text width=33mm] (exe) at (7.8,.15) {Executor-feedback (B)\\Symbolic replay\\deterministic first-error diagnosis};
 \draw[->] (cand.south west)--(ver.north east);
 \draw[->] (cand.south east)--(exe.north);
 
@@ -110,7 +111,7 @@ For the controlled ablation, \method{No-feedback} starts at $k=0$ and receives n
 \draw[->] (repair.east)--(final.west);
 \end{tikzpicture}%
 }
-\caption{Module-level view of the Generate--Verify--Repair system. The original candidate supplies the preserved prefix, while learned self-feedback and deterministic executor feedback are alternative diagnosis sources for the same suffix-repair checkpoint.}
+\caption{Module-level view of the Generate--Verify--Repair system. Per repair call, exactly one diagnosis branch is selected: A (learned self-feedback) or B (deterministic executor feedback). The original candidate separately supplies the preserved prefix, which is concatenated with the generated suffix before final symbolic execution.}
 \label{fig:gvr-architecture}
 \end{figure}
 
@@ -176,6 +177,7 @@ Executor & OOD & 93.8 & 93.8 & .581 & -- & -- \\\bottomrule
 \par\footnotesize Opt. is conditional on success; learned verifier scores are not applicable to direct or oracle branches.
 \end{singlespace}
 \end{table}
+\FloatBarrier
 \textbf{Failure-type results.} On ID, Self-/Executor-feedback repair SR was 89.1\%/94.1\% for \err{goal\_not\_reached} (106/119 vs. 112/119), 67.9\%/78.6\% for \err{obstacle\_collision} (19/28 vs. 22/28), and 93.3\%/93.3\% for \err{out\_of\_bounds} (14/15 each). OOD contains only \err{goal\_not\_reached}, with 90.1\%/93.8\% repair SR (146/162 vs. 152/162). Direct success is zero for every type; direct feasibility is 100\% only for terminal failures \citep{gridrepo}.
 
 \begin{table}[!ht]
@@ -275,14 +277,16 @@ Warehouse/GUI use would also need perception, dynamic-obstacle handling and inde
 
 \section*{Individual Contributions and AI Use}
 \begin{singlespace}\small
-Yujia Wang: \todo{specific contributions}; Qingyang Li: \todo{specific contributions}; Xixi Miao: \todo{specific contributions}. Workstreams: A -- data/Executor; B -- Generator/Verifier; C -- Repair/integration/evaluation. \todo{Confirm author-to-workstream mapping.}
+Yujia Wang: \todo{contributions}; Qingyang Li: \todo{contributions}; Xixi Miao: \todo{contributions}. A/B/C workstream-to-author mapping: \todo{confirm}.
 
-ChatGPT assisted with repository/code review, evidence synthesis, drafting, editing and LaTeX; experimental numbers come from archived team reports. \todo{Confirm other AI use and final author review.}
+AI use: ChatGPT assisted with repository/code review, evidence synthesis, drafting, editing and LaTeX. \todo{Confirm additional AI use and final author review.}
 \end{singlespace}
 
-\begin{singlespace}\footnotesize
-\setlength{\bibsep}{0pt}
-\setlength{\bibhang}{1em}
+\vspace{-8pt}
+\begin{singlespace}\scriptsize
+\setstretch{0.92}
+\setlength{\bibsep}{-0.5pt}
+\setlength{\bibhang}{0.8em}
 \bibliographystyle{plainnat}
 \bibliography{reference}
 \end{singlespace}
