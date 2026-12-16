@@ -143,7 +143,7 @@ Resume Repair V6 & 500 & 49$^*$ & Adafactor & $5\cdot10^{-5}$ & 1$^\dagger$ \\\b
 \end{singlespace}
 \end{table}
 
-Table~\ref{tab:train} reports the primary checkpoint settings. Across all runs, the budget was 4,000 training rows (Generator 2,000; Verifier 1,000; Repair 1,000: 500 executor-feedback rows for primary V6 and 500 no-feedback rows for a separate historical baseline) and 200 Dev candidates (100/50/50). Generator and Verifier used an H100 80GB (PyTorch 2.9.1+cu128; Transformers 4.57.6); Generator logged 259.08 s including monitoring and 7.13 GB peak memory, while Verifier elapsed time is unrecorded. The Repair runbook identifies an RTX A6000 server (PyTorch 2.6.0+cu124, Transformers 4.57.6). Generator selected epoch 3 by Dev exact match/loss (66/100 diagnostic successes), and Verifier epoch 2; Verifier training used 150 counterfactual obstacle pairs, inverse-square-root label weighting and pair-loss weight 0.5. Inference is greedy for Generator and beam-4 for Repair, without sampling, with a 128-token cap; model/data SHA-256 values are pinned \citep{archiverepo,gridrepo}.
+Table~\ref{tab:train} reports the primary checkpoint settings. Across all runs, the budget was 4,000 training rows (Generator 2,000; Verifier 1,000; Repair 1,000: 500 executor-feedback rows for primary V6 and 500 no-feedback rows for a separate historical baseline) and 200 Dev candidates (100/50/50). Generator and Verifier used an H100 80GB (PyTorch 2.9.1+cu128; Transformers 4.57.6); Generator logged 259.08 s including monitoring and 7.13 GB peak memory, while Verifier elapsed time is unrecorded. The Repair runbook identifies an RTX A6000 server (PyTorch 2.6.0+cu124, Transformers 4.57.6). Generator selected epoch 3 by Dev exact match/loss, and Verifier epoch 2; Verifier training used 150 counterfactual obstacle pairs, inverse-square-root label weighting and pair-loss weight 0.5. Inference is greedy for Generator and beam-4 for Repair, without sampling, with a 128-token cap; model/data SHA-256 values are pinned \citep{archiverepo,gridrepo}.
 
 \textbf{GPU resource analysis.} Saved training arguments confirm that Resume Repair V6 used one GPU. Three epochs took 294.81 s (0.0819 GPU-hours) for 375 updates at an effective batch size of four (5.092 examples/s). Reapplying the checkpoint tokenizer to the 500 training pairs yielded 131,529 input and 11,629 target tokens per epoch, or 429,474 tokens over training including EOS, with no padding or truncation. This excludes development runs and the separate baseline \citep{gridrepo}.
 
@@ -211,73 +211,7 @@ Self vs. Executor & .003906 & .03125 \\\bottomrule
 \end{singlespace}
 \end{table}
 
-\begin{figure}[!ht]
-\centering
-\begin{minipage}[t]{.48\linewidth}
-\centering
-\resizebox{\linewidth}{!}{%
-\begin{tikzpicture}[x=.9cm,y=1.8cm,font=\scriptsize,>=Latex]
-\draw[->] (0,0)--(0,1.12) node[above]{Success rate (\%)};
-\draw[->] (0,0)--(7.8,0);
-\foreach \y/\lab in {0/0,0.25/25,0.5/50,0.75/75,1/100}{
-  \draw[gray!35] (0,\y)--(7.55,\y);
-  \node[left] at (0,\y){\lab};
-}
-% ID: No-feedback, Self-feedback, Executor-feedback
-\draw[fill=gray!45,draw=gray!70] (.65,0) rectangle (1.05,.815);
-\draw[fill=blue!55,draw=blue!75!black] (1.45,0) rectangle (1.85,.858);
-\draw[fill=teal!65!black,draw=teal!80!black] (2.25,0) rectangle (2.65,.914);
-\node[above] at (.85,.815){81.5};
-\node[above] at (1.65,.858){85.8};
-\node[above] at (2.45,.914){91.4};
-\node at (1.65,-.12){ID (single-error)};
-% OOD
-\draw[fill=gray!45,draw=gray!70] (4.5,0) rectangle (4.9,.815);
-\draw[fill=blue!55,draw=blue!75!black] (5.3,0) rectangle (5.7,.901);
-\draw[fill=teal!65!black,draw=teal!80!black] (6.1,0) rectangle (6.5,.938);
-\node[above] at (4.7,.815){81.5};
-\node[above] at (5.5,.901){90.1};
-\node[above] at (6.3,.938){93.8};
-\node at (5.5,-.12){OOD (double-error)};
-% Legend
-\fill[gray!45] (.75,1.08) rectangle (.92,1.13);
-\node[anchor=west] at (.97,1.105){No fb};
-\fill[blue!55] (2.7,1.08) rectangle (2.87,1.13);
-\node[anchor=west] at (2.92,1.105){Self fb};
-\fill[teal!65!black] (4.8,1.08) rectangle (4.97,1.13);
-\node[anchor=west] at (5.02,1.105){Executor fb};
-\end{tikzpicture}%
-}
-\par\vspace{2pt}\small\textbf{(a) Same-checkpoint ablation}
-\end{minipage}\hfill
-\begin{minipage}[t]{.48\linewidth}
-\centering
-\resizebox{\linewidth}{!}{%
-\begin{tikzpicture}[scale=.48, font=\small]
-\foreach \x/\y in {2/0,0/2,2/2,3/2,0/4}{\fill[black!55] (\x,-\y) rectangle ++(1,-1);}
-\draw[step=1,gray] (0,0) grid (6,-6); \node[font=\bfseries] at (5.5,-.5){S}; \node[font=\bfseries] at (1.5,-.5){G};
-\draw[very thick,blue!70!black,-{Latex}] (5.5,-.72)--(3.5,-.72);
-\draw[very thick,red!70!black,dashed,-{Latex}] (3.5,-.72)--(2.5,-.72);
-\draw[very thick,teal!70!black,-{Latex}] (3.5,-.3)--(4.5,-.3)--(4.5,-1.5)--(1.5,-1.5)--(1.5,-.7);
-\node at (3,-6.65){(i) Successful repair};
-\begin{scope}[xshift=9cm]
-\foreach \x/\y in {1/0,1/1,4/4,0/5,2/5}{\fill[black!55] (\x,-\y) rectangle ++(1,-1);}
-\draw[step=1,gray] (0,0) grid (6,-6); \node[font=\bfseries] at (2.5,-1.5){S}; \node[font=\bfseries] at (5.5,-4.5){G};
-\draw[very thick,blue!70!black,-{Latex}] (2.3,-1.5)--(2.3,-.5)--(2.7,-.5)--(2.7,-1.5);
-\draw[very thick,teal!70!black,-{Latex}] (2.7,-1.7)--(2.7,-4.5)--(3.5,-4.5);
-\draw[very thick,red!70!black,dashed,-{Latex}] (3.5,-4.5)--(4.5,-4.5);
-\node at (3,-6.65){(ii) New collision};
-\end{scope}
-\end{tikzpicture}%
-}
-\par\vspace{2pt}\small\textbf{(b) Representative repair cases}
-\end{minipage}
-\caption{Results and illustrative repair cases. (a) Same-checkpoint Repair V6 ablation (162 cases per split). (b) Archived successful and failed repairs; gray cells are obstacles, blue is the retained prefix, teal is the generated suffix, and dashed red marks an illegal move.}
-\label{fig:ablation-chart}\label{fig:cases}
-\end{figure}
-
-
-No-feedback outputs are identical across paired grids because the control ignores the corrupted path; all 324 prompts were audited for no candidate/feedback text and step-0 starts. Repair Train/Dev environments and base IDs are disjoint from test. Table~\ref{tab:ablation} gives raw p-values; Holm-adjusted p-values (ID/OOD) are .265/.0281 (No vs. Self), .00428/.0000658 (No vs. Executor), and .0156/.0625 (Self vs. Executor). Executor beats No-feedback on both splits and Self-feedback on ID, but not OOD after correction; Self-feedback beats No-feedback only on OOD. Figure~\ref{fig:ablation-chart}(a) shows the six rates. The separately trained no-feedback checkpoint is not the same-checkpoint control \citep{gridrepo}.
+No-feedback outputs are identical across paired grids because the control ignores the corrupted path; all 324 prompts were audited for no candidate/feedback text and step-0 starts. Repair Train/Dev environments and base IDs are disjoint from test. Table~\ref{tab:ablation} gives raw p-values; Holm-adjusted p-values (ID/OOD) are .265/.0281 (No vs. Self), .00428/.0000658 (No vs. Executor), and .0156/.0625 (Self vs. Executor). Executor beats No-feedback on both splits and Self-feedback on ID, but not OOD after correction; Self-feedback beats No-feedback only on OOD. The separately trained no-feedback checkpoint is not the same-checkpoint control \citep{gridrepo}.
 
 All ID/OOD candidates are task-unsuccessful, so these binary task-validity sets have no positive examples; their Macro-F1 is not a balanced verifier-quality estimate. \err{goal\_not\_reached} is movement-feasible but unsuccessful and is routed for repair, explaining OOD's 100\% direct feasibility but 0\% success. OOD success does not prove general robustness to double errors; lower OOD optimality reflects detours in preserved prefixes.
 
@@ -302,7 +236,31 @@ Executor-feedback & 2,568 & 33.7\% [29.3, 37.9] & 2,799 & 27.7\% [23.0, 32.1] \\
 On OOD, Executor and No-feedback both invoked Repair 162 times. Executor retained 4.36 actions per attempt and generated a mean parsed suffix of 2.71 actions versus 4.35 for replanning. Shorter outputs therefore persisted even with equal call counts. Input totals remained nearly identical (42,514 vs. 42,523) because each call still encoded the grid.
 
 \section{Error Analysis and Repair Case Studies}
-Figure~\ref{fig:cases}(b) shows the two traces; U/D/L/R denote up/down/left/right.
+Figure~\ref{fig:cases} shows the two traces. U/D/L/R denote up/down/left/right.
+
+\begin{figure}[!ht]
+\centering
+\resizebox{.50\linewidth}{!}{%
+\begin{tikzpicture}[scale=.48, font=\small]
+\foreach \x/\y in {2/0,0/2,2/2,3/2,0/4}{\fill[black!55] (\x,-\y) rectangle ++(1,-1);}
+\draw[step=1,gray] (0,0) grid (6,-6); \node[font=\bfseries] at (5.5,-.5){S}; \node[font=\bfseries] at (1.5,-.5){G};
+\draw[very thick,blue!70!black,-{Latex}] (5.5,-.72)--(3.5,-.72);
+\draw[very thick,red!70!black,dashed,-{Latex}] (3.5,-.72)--(2.5,-.72);
+\draw[very thick,teal!70!black,-{Latex}] (3.5,-.3)--(4.5,-.3)--(4.5,-1.5)--(1.5,-1.5)--(1.5,-.7);
+\node at (3,-6.65){(a) Successful repair};
+\begin{scope}[xshift=9cm]
+\foreach \x/\y in {1/0,1/1,4/4,0/5,2/5}{\fill[black!55] (\x,-\y) rectangle ++(1,-1);}
+\draw[step=1,gray] (0,0) grid (6,-6); \node[font=\bfseries] at (2.5,-1.5){S}; \node[font=\bfseries] at (5.5,-4.5){G};
+\draw[very thick,blue!70!black,-{Latex}] (2.3,-1.5)--(2.3,-.5)--(2.7,-.5)--(2.7,-1.5);
+\draw[very thick,teal!70!black,-{Latex}] (2.7,-1.7)--(2.7,-4.5)--(3.5,-4.5);
+\draw[very thick,red!70!black,dashed,-{Latex}] (3.5,-4.5)--(4.5,-4.5);
+\node at (3,-6.65){(b) New collision};
+\end{scope}
+\end{tikzpicture}%
+}
+\caption{Archived repair cases. Gray cells are obstacles, blue is the retained prefix, teal is the generated suffix, and dashed red marks an illegal move.}
+\label{fig:cases}
+\end{figure}
 % The case details originate from the team's historical evaluation archive; do not publish protected rows publicly.
 
 \textbf{Case 1 (successful recovery).} From $(0,5)$ to $(0,1)$, candidate $[L,L,L,L]$ collides at step 2, $(0,2)$. Both feedback sources preserve $[L,L]$ and generate $[R,D,L,L,L,U]$, reaching the goal in eight moves versus BFS six (optimality .75): success is recovered with a detour.
