@@ -1,0 +1,199 @@
+\documentclass{article}
+% Original course-supplied style; keep the final, non-anonymous option.
+\PassOptionsToPackage{numbers,sort&compress}{natbib}
+\usepackage[empty,final]{neurips_2026_for_aiaa4051}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,graphicx}
+\usepackage{microtype}
+\usepackage{setspace}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[hidelinks]{hyperref}
+\urlstyle{same}
+\newcommand{\method}[1]{\textit{#1}}
+\newcommand{\err}[1]{\texttt{#1}}
+\newcommand{\todo}[1]{\textbf{[Confirm: #1]}}
+\title{Grid Path Planning with Feedback\\\large Controlled Comparison of Whole-Path Replanning and Feedback-Guided Suffix Repair}
+\author{Yujia Wang\\Student ID: \todo{ID} \And
+Qingyang Li\\Student ID: \todo{ID} \And
+Xixi Miao\\Student ID: \todo{ID}}
+\begin{document}
+\maketitle
+% The syllabus specifies double-spaced prose. Tables and bibliography retain compact typesetting.
+\setstretch{1.82} % 10pt course font with 11pt base leading -> approximately 20pt (double spacing)
+\raggedbottom
+\begin{abstract}
+Language models can generate plausible navigation plans that fail at a single illegal move or stop before the goal. We investigate whether first-error feedback improves path repair on a PPNL-derived $6\times6$ grid benchmark. Our generate--verify--repair system combines Generator v9, TextVerifierV9, Resume Trace Repair V6 and a symbolic executor. On 162 generator inputs, direct generation succeeds in 75.9\% of cases, self-feedback repair in 90.7\%, and executor-feedback repair in 94.4\%. A separate paired, same-checkpoint ablation yields 91.4\% (ID) and 93.8\% (OOD) for executor feedback, versus 81.5\% for step-0 replanning on both splits. Exact paired McNemar tests support these gains. Case studies reveal that accurate localization can enable recovery but does not guarantee a collision-free or shortest suffix. The final V6 results are retrospective evaluations of previously exposed test sets, not a new blind test.
+\end{abstract}
+
+\section{Introduction}
+A language model's fluent action sequence is not necessarily executable. In grid navigation, a single incorrect transition may invalidate the rest of a plan. The PPNL benchmark \citep{aghzal2024} provides a controlled setting for studying this spatial-temporal reasoning problem. Rather than replacing conventional shortest-path search, we study whether a learned planner benefits from explicit feedback.
+
+Our questions are: (1) Does verification-guided repair improve end-to-end success? (2) Does deterministic feedback outperform learned self-diagnosis? (3) Does repair generalize from single-error to double-error candidates? Our contributions are a trace-based planning pipeline, a controlled comparison that holds the repair checkpoint fixed, and paired evaluations with contrasting failure and success cases.
+
+\section{Related Work and NLP Foundations}
+Transformers use self-attention to contextualize input tokens \citep{vaswani2017}. T5 formulates tasks as text-to-text transformations \citep{raffel2020}; Flan-T5 extends this with instruction tuning \citep{chung2024}, while BART pretrains through denoising reconstruction \citep{lewis2020}. For a grid description $x$ and a target trace $y$, an encoder--decoder model predicts
+\begin{equation}
+ p_\theta(y\mid x)=\prod_{t=1}^{|y|}p_\theta(y_t\mid y_{<t},x),\qquad
+ \mathcal L=-\sum_t\log p_\theta(y_t\mid y_{<t},x).
+\end{equation}
+Subword tokenization represents coordinates and actions; supervised fine-tuning adapts pretrained representations to the trace task. However, minimizing token loss does not enforce obstacle or boundary constraints. Our verifier instead predicts structured step-level labels, and a symbolic executor checks the actual transitions.
+
+Chain-of-thought prompting exposes intermediate reasoning \citep{wei2022}, and ReAct combines reasoning with environment observations \citep{yao2023}. Self-Refine \citep{madaan2023} and Reflexion \citep{shinn2023} motivate feedback-based revision. In contrast to relying on unconstrained verbal feedback, we compare learned and deterministic diagnoses, converting them into an explicit resume state and action constraint. This neuro-symbolic design separates the accuracy of diagnosis from the quality of the repaired sequence. It is relevant to constrained action agents (e.g., warehouse navigation), although real systems additionally require perception and dynamic safety checks.
+
+\section{Methodology: Generate--Verify--Repair}
+A grid is defined by its start, goal, and obstacle cells. Coordinates and action indices are zero-based; legal actions are up, down, left and right. The executor stops at the first illegal action, boundary violation or collision. A legal route ending away from the goal is feasible but unsuccessful (\err{goal\_not\_reached}, step equal to the plan length). The four failure categories also include \err{obstacle\_collision}, \err{out\_of\_bounds}, and \err{invalid\_action\_token}. Breadth-first search (BFS) supplies shortest-path references for evaluation, not the learned planner's output.
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[font=\small, node distance=4mm, >=Latex, b/.style={draw,rounded corners=2pt,align=center,inner sep=4pt}, every path/.style={line width=.55pt}]
+\node[b] (g) {Grid};
+\node[b,right=of g] (gen) {Generator v9};
+\node[b,right=of gen] (p) {Candidate path};
+\node[b,below left=7mm and -4mm of p] (v) {TextVerifierV9};
+\node[b,below right=7mm and -4mm of p] (e) {Symbolic executor};
+\node[b,below=19mm of p] (r) {Resume Repair V6\\preserve prefix + generate suffix};
+\node[b,below=of r] (f) {Final executor evaluation};
+\draw[->] (g)--(gen); \draw[->] (gen)--(p); \draw[->] (p)--(v); \draw[->] (p)--(e);
+\draw[->] (v)--(r); \draw[->] (e)--(r); \draw[->] (r)--(f);
+\draw[->] (p.east)--++(23mm,0) node[midway,above,font=\scriptsize]{Direct} |- (f.east);
+\end{tikzpicture}
+\caption{End-to-end pipeline. The direct branch bypasses feedback and repair. The two repair branches reuse the same initial candidate.}
+\label{fig:pipeline}
+\end{figure}
+
+\textbf{Generate.} Generator v9 produces a trace containing intermediate coordinates and actions, rather than duplicating an independent action string. Actions are parsed from the trace; this makes state-transition consistency checkable without substituting true intermediate states at inference.
+
+\textbf{Verify.} TextVerifierV9 combines a Flan-T5-derived movement encoder and step head (Verifier v7) with a coordinate scorer from the original Flan-T5-base snapshot. It predicts validity, first-error index and reason. Executor-feedback instead obtains these diagnoses by deterministic replay.
+
+\textbf{Repair.} Given candidate $a_{0:T-1}$ and diagnosed index $k$, the repair controller retains $a_{0:k-1}$ and resumes at its implied state $s_k$. Repair V6 generates a new suffix $\hat a_{k:}$ conditioned on the resumed grid. The final path is their concatenation. For collision or boundary feedback, beam candidates repeating the diagnosed illegal first action are rejected. All outputs undergo final symbolic execution. A single repair pass is permitted; a correct diagnosis does not ensure a globally feasible suffix.
+
+For the controlled ablation, \method{No-feedback} starts at $k=0$ without the candidate or diagnosis; \method{Self-feedback} uses archived learned diagnoses; \method{Executor-feedback} recomputes symbolic diagnoses. All three share Repair V6, candidate rows, trace format, deterministic beam decoding and final evaluation. The treatment is feedback-selected localization together with its first-action constraint, not a checkpoint change.
+
+\section{Experimental Setup}
+\textbf{Data.} The standard $6\times6$ PPNL pool contains 25,016 usable examples across 817 environments \citep{ppnlrepo,gridrepo}. Environment-level splitting yields Train 17,510/572, Dev 2,517/82 and held-out 4,989/163 (examples/environments); the sets are disjoint. ID and OOD contain 162 paired base grids each, with one and two introduced errors, respectively. Corruptions include substitution, insertion, deletion and premature stopping. ID has 119 terminal failures, 28 collisions and 15 boundary failures; all OOD candidates are terminal failures. Invalid action tokens occur in training but not these final subsets. Thus OOD describes error composition, not unseen grid size.
+
+\textbf{Models.} The initial matched T5-small/BART-base study uses seed 42, three epochs, greedy decoding and identical generation budgets (Train1000/Dev20). Dev success is 0/20 versus 1/20, selecting BART-base; test success is 0/162 versus 2/162. The later Flan-T5-base pipeline is a distinct development stage. The poster reports a four-backbone Dev100 screening with Flan-T5-base at 31\%, but the full comparison log is not preserved in the final repository; the archived Flan Dev20 result is 7/20. These are not one matched comparison \citep{archiverepo,poster,gridrepo}.
+
+\begin{table}[!ht]
+\centering\begin{singlespace}\small
+\caption{Final model training settings (seed 42; up to three epochs; BF16).}
+\label{tab:train}
+\begin{tabular}{lrrlll}
+\toprule
+Component & Train & Dev & Optimizer & LR & Batch \\\midrule
+Generator v9 & 2000 & 100 & AdamW & $3\cdot10^{-4}$ & 8 \\
+Verifier v7 & 1000 & 50 & AdamW & $2\cdot10^{-4}$ & 4 \\
+Resume Repair V6 & 500 & 49$^*$ & Adafactor & $5\cdot10^{-5}$ & 1$^\dagger$ \\\bottomrule
+\end{tabular}
+\par\footnotesize $^*$One terminal Dev case is handled without a model call. $^\dagger$Gradient accumulation 4.
+\end{singlespace}
+\end{table}
+
+The repair data budget comprises 1,000 paired views (500 executor-feedback, 500 no-feedback); the primary V6 checkpoint actually uses 500 executor-localized rows, distinct from the paired budget. Generator and verifier were trained on H100 80GB, with PyTorch 2.9.1+cu128 and Transformers 4.57.6; the repair training GPU and total team GPU-hours are not recorded in the migrated evidence. Generator selects epoch 3 by Dev exact match/loss (66/100 local movement-diagnostic success); the verifier selects epoch 2. Verifier training includes 150 counterfactual obstacle pairs, inverse-square-root label weighting and pair-loss weight 0.5. Final inference is greedy for Generator and beam-4 for Repair, without sampling and with a 128-token generation limit. Model and data SHA-256 values are pinned in the repository \citep{gridrepo}.
+
+\textbf{Metrics.} Success requires reaching the goal legally; feasibility requires legal movements only. Optimality is $L_{\rm BFS}/L_{\rm plan}$ averaged over successful plans. Verification Macro-F1 averages valid/invalid class F1; first-error accuracy is exact localization on invalid candidates. Repair SR divides recovered initial failures by all initial failures; E2E SR divides final successes by all original inputs. All V6 test outputs are labeled \err{posthoc\_exposed\_test}.
+
+\section{Results and Ablation Studies}
+\subsection{End-to-end evaluation}
+\begin{table}[!ht]
+\centering\begin{singlespace}\small
+\caption{End-to-end performance on 162 shared Generator v9 candidates.}
+\label{tab:e2e}
+\begin{tabular}{lrrrrr}
+\toprule
+Method & Success & SR/Feas. & Attempts & Recovered & Opt. \\\midrule
+Direct & 123/162 & 75.9\% & 0 & 0 & .987 \\
+Self-feedback & 147/162 & 90.7\% & 52 & 29 & .966 \\
+Executor-feedback & 153/162 & 94.4\% & 39 & 30 & .971 \\\bottomrule
+\end{tabular}
+\end{singlespace}
+\end{table}
+All 39 initial failures are collisions. Self-feedback recovers 29/39 (74.4\%) but regresses five originally successful paths; executor feedback recovers 30/39 (76.9\%) without an observed regression. Its net gain is 18.5 percentage points over direct generation. The learned verifier obtains Macro-F1 .901 and localization accuracy 94.9\%. Repair slightly reduces mean optimality among successes, revealing a success--efficiency trade-off. These archived results are separate from the corrupted-candidate experiment below \citep{gridrepo}.
+
+\subsection{ID/OOD evaluation and same-checkpoint control}
+\begin{table}[!ht]
+\centering\begin{singlespace}\small
+\caption{Archived candidate-set metrics (percentages except F1 and Opt.). Direct here executes corrupted inputs, not Generator output. All inputs initially fail, so Repair SR equals final SR.}
+\label{tab:idood}
+\begin{tabular}{llrrrrr}
+\toprule
+Condition & Split & SR & Feas. & Opt. & F1 & Loc. \\\midrule
+Direct & ID & 0 & 73.5 & -- & -- & -- \\
+Direct & OOD & 0 & 100 & -- & -- & -- \\
+Self & ID & 85.8 & 88.3 & .816 & .494 & 90.7 \\
+Self & OOD & 90.1 & 90.7 & .589 & .498 & 92.0 \\
+Executor & ID & 91.4 & 91.4 & .825 & -- & -- \\
+Executor & OOD & 93.8 & 93.8 & .581 & -- & -- \\\bottomrule
+\end{tabular}
+\par\footnotesize Opt. is conditional on success; learned verifier scores are not applicable to direct or oracle branches.
+\end{singlespace}
+\end{table}
+
+\begin{table}[!ht]
+\centering\begin{singlespace}\small
+\caption{Same-checkpoint V6 feedback ablation and exact paired McNemar tests. Each split contains 162 cases.}
+\label{tab:ablation}
+\begin{tabular}{lrr}
+\toprule
+Condition & ID single-error & OOD double-error \\\midrule
+No-feedback (step 0) & 132 (81.5\%) & 132 (81.5\%) \\
+Self-feedback & 139 (85.8\%) & 146 (90.1\%) \\
+Executor-feedback & \textbf{148 (91.4\%)} & \textbf{152 (93.8\%)} \\\midrule
+Pairwise comparison & $p$ (ID) & $p$ (OOD) \\
+No vs. Self & .2649 & .00936 \\
+No vs. Executor & .000855 & .00001097 \\
+Self vs. Executor & .003906 & .03125 \\\bottomrule
+\end{tabular}
+\end{singlespace}
+\end{table}
+
+The ablation's no-feedback outputs are identical across the paired grids because the control ignores the corrupted path. All 324 control prompts were audited for this property and for absence of feedback. Repair Train/Dev environments and base IDs have zero overlap with the test pairs. At unadjusted $\alpha=.05$, executor feedback outperforms both alternatives on both splits; self-feedback improves over no-feedback only on OOD. These paired tests are exploratory, not multiplicity-adjusted. The independently trained 122/162 no-feedback model is a separate historical baseline, not this control \citep{gridrepo}.
+
+OOD direct feasibility is 100\% but success is zero: all candidates stop before the goal. Higher OOD repair success therefore does not prove greater robustness to all double errors. OOD optimality drops substantially; preserved prefixes may contain unnecessary detours. The low Macro-F1 on these corrupted sets also reflects the label distribution and differing feasibility/goal-validity semantics. Exact error localization and final success convey complementary information.
+
+\section{Error Analysis and Repair Case Studies}
+% The case details originate from the team's historical evaluation archive; do not publish protected rows publicly.
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[scale=.57, font=\small]
+\foreach \x/\y in {2/0,0/2,2/2,3/2,0/4}{\fill[black!55] (\x,-\y) rectangle ++(1,-1);}
+\draw[step=1,gray] (0,0) grid (6,-6); \node[font=\bfseries] at (5.5,-.5){S}; \node[font=\bfseries] at (1.5,-.5){G};
+\draw[very thick,blue!70!black,-{Latex}] (5.5,-.72)--(3.5,-.72);
+\draw[very thick,red!70!black,dashed,-{Latex}] (3.5,-.72)--(2.5,-.72);
+\draw[very thick,teal!70!black,-{Latex}] (3.5,-.3)--(4.5,-.3)--(4.5,-1.5)--(1.5,-1.5)--(1.5,-.7);
+\node at (3,-6.65){(a) Successful repair};
+\begin{scope}[xshift=9cm]
+\foreach \x/\y in {1/0,1/1,4/4,0/5,2/5}{\fill[black!55] (\x,-\y) rectangle ++(1,-1);}
+\draw[step=1,gray] (0,0) grid (6,-6); \node[font=\bfseries] at (2.5,-1.5){S}; \node[font=\bfseries] at (5.5,-4.5){G};
+\draw[very thick,blue!70!black,-{Latex}] (2.3,-1.5)--(2.3,-.5)--(2.7,-.5)--(2.7,-1.5);
+\draw[very thick,teal!70!black,-{Latex}] (2.7,-1.7)--(2.7,-4.5)--(3.5,-4.5);
+\draw[very thick,red!70!black,dashed,-{Latex}] (3.5,-4.5)--(4.5,-4.5);
+\node at (3,-6.65){(b) New collision};
+\end{scope}
+\end{tikzpicture}
+\caption{Archived repair cases. Gray cells are obstacles; blue is the retained prefix, green the generated suffix, and dashed red an illegal move.}
+\label{fig:cases}
+\end{figure}
+\textbf{Case 1 (successful recovery).} Start $(0,5)$, goal $(0,1)$. Candidate $[L,L,L,L]$ collides at step 2 when attempting $(0,2)$. Both verifier and executor identify the same error. They preserve $[L,L]$ and generate $[R,D,L,L,L,U]$, reaching the goal in eight actions. BFS requires six, giving optimality $6/8=.75$. Thus prefix retention recovers success but can induce a backtrack.
+
+\textbf{Case 2 (failed OOD repair).} Start $(1,2)$, goal $(4,5)$. Candidate $[U,D]$ is feasible but returns to the start. Executor correctly reports \err{goal\_not\_reached} at step 2. Repair retains $[U,D]$ and generates $[D,D,D,R,R,R]$. The new path collides at step 6 at $(4,4)$. Self-feedback instead mislabels step 1 as a collision and produces an unparsable repair. These failures separate incorrect diagnosis from faulty suffix generation even with correct feedback. One-shot repair offers no second chance to correct the new collision.
+
+\section{Discussion and Conclusion}
+Executor-grounded feedback improves task completion for the tested fixed model, without observed end-to-end regressions. However, Repair V6 was trained on executor-localized states; the ablation isolates inference-time operation, not balanced-training effects. All V6 test sets were previously exposed; a fresh blind evaluation is not claimed. Other limitations include one seed, one grid size, incomplete matched cross-family selection evidence, and missing repair hardware/accounting details. The archived ablation was reproduced on CPU float32 in 531.4 seconds: executor plans matched exactly and one self-feedback plan differed without changing its outcome. The results do not establish superiority on arbitrary navigation environments.
+
+A useful next experiment would compare one-shot and bounded iterative repair under matched inference budgets on a fresh protected set, measuring both success and optimality. In conclusion, symbolic execution is valuable as both a final evaluator and a source of actionable feedback: the archived system improves from 75.9\% to 94.4\%, and the controlled ablation supports verified localization over whole-path replanning on both paired conditions.
+
+\section*{Individual Contributions and AI Use}
+% TODO: replace the following placeholders after the three members confirm their work.
+Yujia Wang: \todo{individual contribution}. Qingyang Li: \todo{individual contribution}. Xixi Miao: \todo{individual contribution}. Documented workstreams are A: data, executor and audits; B: Generator, Verifier and training provenance; C: Repair, integration and evaluation. Confirm the mapping before submission.
+
+Generative AI (ChatGPT) assisted drafting, source synthesis, language editing and LaTeX preparation. The authors must verify the text, evidence and contributions independently before submission, consistent with the course AI policy.
+
+\begin{singlespace}\small
+\setlength{\bibsep}{2pt}
+\bibliographystyle{plainnat}
+\bibliography{reference}
+\end{singlespace}
+\end{document}
