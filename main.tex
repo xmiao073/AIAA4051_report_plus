@@ -10,16 +10,18 @@
 \usepackage{tikz}
 \usepackage{placeins}
 \usepackage{multicol}
+\usepackage{xurl} % allow long URLs to break at safe punctuation points
 \usetikzlibrary{arrows.meta,positioning}
 \usepackage[hidelinks]{hyperref}
 \urlstyle{same}
+\Urlmuskip=0mu plus 1mu
 \newcommand{\method}[1]{\textit{#1}}
 \newcommand{\err}[1]{\texttt{#1}}
 \newcommand{\todo}[1]{\textbf{[Member confirmation required: #1]}}
 \title{Grid Path Planning with Feedback\\\large Controlled Comparison of Whole-Path Replanning and Feedback-Guided Suffix Repair}
-\author{Yujia Wang\\HKUST (Guangzhou) \And
-Qingyang Li\\HKUST (Guangzhou) \And
-Xixi Miao\\HKUST (Guangzhou)}
+\author{Yujia Wang\\50025244 \And
+Qingyang Li\\50028038 \And
+Xixi Miao\\50025799}
 \date{AIAA4051 -- Natural Language Processing}
 \begin{document}
 \maketitle
@@ -33,16 +35,21 @@ Xixi Miao\\HKUST (Guangzhou)}
 \setlength{\abovecaptionskip}{3pt}
 \setlength{\belowcaptionskip}{0pt}
 \begin{abstract}
-Language models can generate plausible navigation plans that fail at a single illegal move or stop before the goal. We investigate whether first-error feedback improves path repair on a PPNL-derived $6\times6$ grid benchmark. Our generate--verify--repair system combines Generator v9, TextVerifierV9, Resume Trace Repair V6 and a symbolic executor. On 162 generator inputs, direct generation succeeds in 75.9\% of cases, self-feedback repair in 90.7\%, and executor-feedback repair in 94.4\%. A separate paired, same-checkpoint ablation yields 91.4\% (ID) and 93.8\% (OOD) for Executor-feedback, versus 81.5\% for Step-0 Replanning without a diagnosis. Paired exact McNemar tests with Holm correction support this improvement on both splits. Case studies show that even a correctly diagnosed failure can lead to a collision or a detour in the new suffix. The final V6 results are retrospective evaluations of previously exposed test sets.
+Language models can generate plausible navigation plans that fail at a single illegal move or stop before the goal. We investigate whether first-error feedback improves path repair on a PPNL-derived $6\times6$ grid benchmark. Our generate--verify--repair system combines Generator v9, TextVerifierV9, Resume Trace Repair V6 and a symbolic executor. On 162 generator inputs, direct generation succeeds in 75.9\% of cases, self-feedback repair in 90.7\%, and executor-feedback repair in 94.4\%. A separate paired, same-checkpoint ablation yields 91.4\% (ID) and 93.8\% (OOD) for Executor-feedback, versus 81.5\% for a No-feedback condition that replans from step 0. Paired exact McNemar tests with Holm correction support Executor-feedback over No-feedback on both splits. Case studies reveal that accurate localization can enable recovery but does not guarantee a collision-free or shortest suffix. The final V6 results are retrospective evaluations of previously exposed test sets, not a new blind test.
 \end{abstract}
 
 \section{Introduction}
-A PPNL-derived task \citep{aghzal2024} specifies a $6\times6$ grid, a start cell, a goal cell, and obstacles. The planner outputs up, down, left, and right actions. A plan succeeds when every move is legal and it ends at the goal. We use model-generated candidates to measure end-to-end planning and deliberately corrupted reference paths to compare repair strategies on identical failed inputs.
+In this PPNL-derived task \citep{aghzal2024}, the input is a $6\times6$ grid with a start, goal, and obstacles. The planner outputs up, down, left, and right actions. Success requires legal moves and ending at the goal. Generated candidates measure end-to-end planning, while corrupted reference paths let us compare repair strategies on identical failed inputs.
 
-We study whether feedback improves end-to-end success, how learned and deterministic diagnoses compare, and how repair performs on paired single-edit and double-edit candidates. We evaluate a trace-based pipeline with a fixed repair checkpoint and analyze representative successes and failures.
+We ask whether feedback improves end-to-end success, how learned and deterministic diagnoses compare, and how repair performs on paired single-edit and double-edit candidates. We hold the repair checkpoint fixed and examine representative successes and failures.
 
 \section{Related Work and NLP Foundations}
-Transformers use self-attention to contextualize input tokens \citep{vaswani2017}. T5 treats tasks as text-to-text transformations \citep{raffel2020}, Flan-T5 extends this with instruction tuning \citep{chung2024}, and BART pretrains by reconstructing corrupted text \citep{lewis2020}. For our task, supervised fine-tuning teaches an encoder--decoder model to map tokenized grid descriptions to traces. Token-level training alone leaves movement legality and goal attainment to verification.
+Transformers use self-attention to contextualize input tokens \citep{vaswani2017}. T5 formulates tasks as text-to-text transformations \citep{raffel2020}; Flan-T5 extends this with instruction tuning \citep{chung2024}, while BART pretrains through denoising reconstruction \citep{lewis2020}. For a grid description $x$ and a target trace $y$, an encoder--decoder model predicts
+\begin{equation}
+ p_\theta(y\mid x)=\prod_{t=1}^{|y|}p_\theta(y_t\mid y_{<t},x),\qquad
+ \mathcal L=-\sum_t\log p_\theta(y_t\mid y_{<t},x).
+\end{equation}
+Subword tokenization represents coordinates and actions; supervised fine-tuning adapts pretrained representations to the trace task. However, minimizing token loss does not enforce obstacle or boundary constraints. Our verifier instead predicts structured step-level labels, and a symbolic executor checks the actual transitions.
 
 Chain-of-thought prompting exposes intermediate reasoning \citep{wei2022}, while ReAct interleaves reasoning with environment observations \citep{yao2023}; the PPNL study also evaluates interactive GPT-4 prompting and fine-tuned BART/T5 \citep{aghzal2024}. Self-Refine \citep{madaan2023} and Reflexion \citep{shinn2023} use model-generated feedback to revise outputs. Process supervision provides a related step-level perspective: Lightman et al. evaluate intermediate reasoning steps rather than only final answers \citep{lightman2024verify}. PAL delegates executable computation to an external runtime \citep{gao2023pal}. These works motivate feedback and external checking, but are not direct numerical baselines for our setting. We do not claim novelty in feedback or neuro-symbolic reasoning; instead, we isolate whether feedback source and resume location matter when a shared repair checkpoint preserves a valid prefix and regenerates the suffix.
 
@@ -114,7 +121,7 @@ The first failed transition makes the remaining actions unreliable. Suffix repai
 
 \textbf{Repair.} The failure index $k$ tells the controller how many actions to preserve. It sets the prompt's start to the prefix endpoint $s_k$. Repair V6 was trained on BFS shortest suffixes from executor-localized states. At inference, it generates four beam candidates from the updated grid. For a collision or boundary violation, the controller rejects suffixes that repeat the diagnosed action on their first step. It concatenates the prefix and the first eligible, parseable suffix, then executes the full path on the original grid.
 
-The controlled ablation shares the Repair V6 checkpoint, candidate rows, trace format, beam-4 decoding, and final evaluator. \method{Step-0 Replanning} gives Repair V6 the original grid and an empty prefix without a diagnosis. \method{Self-feedback} uses archived learned diagnoses, and \method{Executor-feedback} recomputes symbolic diagnoses (Figure~\ref{fig:pipeline}). Feedback changes the resume location and the applicable first-action filter.
+The ablation shares the checkpoint, candidate rows, decoding, and final evaluator. \method{Step-0 Replanning} (No-feedback) gives Repair V6 the original grid and an empty prefix without a diagnosis. \method{Self-feedback} uses archived learned diagnoses, and \method{Executor-feedback} recomputes symbolic diagnoses (Figure~\ref{fig:pipeline}). Feedback changes the resume location and the applicable first-action filter.
 
 \section{Experimental Setup}
 \textbf{Data.} The standard $6\times6$ PPNL pool contains 25,016 usable examples across 817 environments \citep{ppnlrepo,gridrepo}. Environment-level splitting yields Train 17,510/572, Dev 2,517/82 and held-out 4,989/163 (examples/environments); the sets are disjoint. ID and OOD each contain 162 candidates built from the same 162 base grids; ID introduces one error and OOD introduces two independent errors. Corruptions include substitution, insertion, deletion and premature stopping. ID contains 119 \err{goal\_not\_reached}, 28 \err{obstacle\_collision}, and 15 \err{out\_of\_bounds} cases; all OOD candidates are \err{goal\_not\_reached}. Invalid action tokens appear in verifier training but not these final subsets. OOD therefore changes error composition, not grid size.
@@ -136,34 +143,36 @@ Resume Repair V6 & 500 & 49$^*$ & Adafactor & $5\cdot10^{-5}$ & 1$^\dagger$ \\\b
 \end{singlespace}
 \end{table}
 
-The budget for the primary pipeline and the independent repair baseline comprised 4,000 training rows and 200 Dev candidates (100/50/50). It includes 500 no-feedback training rows beyond the primary settings in Table~\ref{tab:train}. Generator and Verifier used an H100 80GB (PyTorch 2.9.1+cu128, Transformers 4.57.6). Generator training and monitoring took 259.08 s and used 7.13 GB peak memory. The Repair runbook records 294.81 s of training on an A6000 server (PyTorch 2.6.0+cu124, Transformers 4.57.6). Dev selected Generator epoch 3 by exact match and loss, and Verifier epoch 2. The Verifier training set included 150 pairs where moving one obstacle changed the outcome of the same path. It used inverse-square-root label weights and pair-loss weight 0.5. Final inference uses greedy generation and beam-4 repair, with a 128-token cap \citep{archiverepo,gridrepo}.
+Table~\ref{tab:train} reports the primary checkpoint settings. Across all runs, the budget was 4,000 training rows (Generator 2,000; Verifier 1,000; Repair 1,000: 500 executor-feedback rows for primary V6 and 500 no-feedback rows for a separate historical baseline) and 200 Dev candidates (100/50/50). Generator and Verifier used an H100 80GB (PyTorch 2.9.1+cu128; Transformers 4.57.6); Generator logged 259.08 s including monitoring and 7.13 GB peak memory, while Verifier elapsed time is unrecorded. The Repair runbook identifies an RTX A6000 server (PyTorch 2.6.0+cu124, Transformers 4.57.6). Generator selected epoch 3 by Dev exact match/loss (66/100 diagnostic successes), and Verifier epoch 2; Verifier training used 150 counterfactual obstacle pairs, inverse-square-root label weighting and pair-loss weight 0.5. Inference is greedy for Generator and beam-4 for Repair, without sampling, with a 128-token cap; model/data SHA-256 values are pinned \citep{archiverepo,gridrepo}.
+
+\textbf{GPU resource analysis.} Saved training arguments confirm that Resume Repair V6 used one GPU. Three epochs took 294.81 s (0.0819 GPU-hours) for 375 updates at an effective batch size of four (5.092 examples/s). Reapplying the checkpoint tokenizer to the 500 training pairs yielded 131,529 input and 11,629 target tokens per epoch, or 429,474 tokens over training including EOS, with no padding or truncation. This excludes development runs and the separate baseline \citep{gridrepo}.
 
 \textbf{Metrics.} Success requires reaching the goal legally; feasibility requires legal movements only. Optimality is $L_{\rm BFS}/L_{\rm plan}$ averaged over successful plans. Verification Macro-F1 averages task-valid/task-invalid class F1; first-error accuracy is exact step localization on task-invalid candidates (including the terminal step for \err{goal\_not\_reached}). Repair SR divides recovered initially unsuccessful candidates by all initially unsuccessful candidates; E2E SR divides final successes by all original inputs. All V6 test outputs are labeled \err{posthoc\_exposed\_test}.
 
 \section{Results and Ablation Studies}
 \subsection{End-to-end evaluation}
 Table~\ref{tab:e2e} summarizes all three branches on the same Generator v9 candidates.
-
 \begin{table}[!ht]
 \centering\begin{singlespace}\small
 \caption{End-to-end performance on 162 shared Generator v9 candidates.}
 \label{tab:e2e}
 \begin{tabular}{lrrrrrr}
 \toprule
-Method & Success & E2E SR & Feas. & Repair calls & Recovered & Mean Opt. \\\midrule
+Method & Success & E2E SR & Feas. & Repair routes & Recovered & Mean Opt. \\\midrule
 Direct Generation & 123/162 & 75.9\% & 75.9\% & 0 & 0 & .987 \\
 Self-feedback & 147/162 & 90.7\% & 90.7\% & 52 & 29 & .966 \\
 Executor-feedback & 153/162 & 94.4\% & 94.4\% & 39 & 30 & .971 \\\bottomrule
 \end{tabular}
 \end{singlespace}
 \end{table}
+On this mixed generator cohort (123 initially successful paths and 39 obstacle-collision failures), feasibility equals success because all initial failures are collisions. Self-feedback recovers 29/39 (74.4\%) but regresses five originally successful paths; Executor-feedback recovers 30/39 (76.9\%) without an observed regression, for a net gain of 18.5 percentage points over direct generation. On the same cohort, the learned verifier obtains Macro-F1 .901 and first-error accuracy 94.9\%; the localization denominator is the 39 initially unsuccessful candidates. Repair slightly reduces mean optimality among successful outputs, revealing a trade-off between success and path length. These results are separate from the corrupted-candidate evaluation below \citep{gridrepo}.
 
-All 39 initial failures are collisions. Feasibility and success are equal in all three branches on this cohort. Self-feedback recovers 29/39 (74.4\%) and regresses five originally successful paths. Executor-feedback recovers 30/39 (76.9\%) with zero observed regressions, a net gain of 18.5 percentage points over direct generation. The learned verifier obtains Macro-F1 .901 across all 162 candidates and first-error accuracy 94.9\% on the 39 failures. Repair slightly reduces mean optimality among successful outputs \citep{gridrepo}.
+\textbf{End-to-end computational cost.} Of 52 Self-feedback routes, two retained prefixes already reached the goal, leaving 50 neural repairs. Reconstructing the verifier cache gives 162 movement checks and 137 coordinate batches (54,459 input tokens). Including 162 Generator calls per method, Direct, Self and Executor required 162, 511 and 201 neural calls, respectively, processing 42,523, 110,214 and 52,848 input tokens. Executor thus gained six successes over Self with 310 fewer neural calls (60.7\% fewer). Calls vary in computational cost \citep{gridrepo}.
 
-\textbf{Generator efficiency on Dev100.} On the same 100 saved v7 predictions, extracting actions from the trace instead of the separate action list increased diagnostic path success from 48 to 56. The retrained, trace-only v9 solved 66 of the same 100 examples. Using the shared Flan-T5 tokenizer, mean input length fell from 286.28 to 262.28 tokens (8.4\%). Saved generation IDs show a drop from 33.89 to 24.26 output tokens per example (28.4\%), counting EOS and excluding the decoder-start token. This comparison measures generator inference on Dev. The v9 change includes a revised prompt and a new training target \citep{genv9dev}.
+\textbf{Generator efficiency on Dev100.} Parsing the saved v7 traces raised diagnostic success from 48/100 to 56/100. Retrained trace-only v9 reached 66/100 on the same inputs. Mean input and generated lengths fell from 286.28 to 262.28 tokens (8.4\%) and from 33.89 to 24.26 tokens (28.4\%), respectively. Counts include EOS and exclude the decoder-start token \citep{genv9dev}.
 
 \subsection{ID/OOD evaluation and same-checkpoint control}
-Table~\ref{tab:idood} reports performance on frozen corrupted candidates. The direct baseline executes each corrupted candidate as given.
+Table~\ref{tab:idood} reports the frozen corrupted-candidate results. Direct here means executing the corrupted candidate without repair, not direct generation.
 \begin{table}[!ht]
 \centering\begin{singlespace}\small
 \caption{Archived candidate-set metrics (percentages except Macro-F1 and Opt.). All candidates initially fail; for repair conditions, Repair SR therefore equals final SR.}
@@ -195,8 +204,8 @@ Step-0 Replanning & 132 (81.5\%) & 132 (81.5\%) \\
 Self-feedback & 139 (85.8\%) & 146 (90.1\%) \\
 Executor-feedback & \textbf{148 (91.4\%)} & \textbf{152 (93.8\%)} \\\midrule
 Pairwise comparison & $p$ (ID) & $p$ (OOD) \\
-Step-0 vs. Self & .2649 & .00936 \\
-Step-0 vs. Executor & .000855 & .00001097 \\
+No vs. Self & .2649 & .00936 \\
+No vs. Executor & .000855 & .00001097 \\
 Self vs. Executor & .003906 & .03125 \\\bottomrule
 \end{tabular}
 \end{singlespace}
@@ -214,7 +223,7 @@ Self vs. Executor & .003906 & .03125 \\\bottomrule
   \draw[gray!35] (0,\y)--(7.55,\y);
   \node[left] at (0,\y){\lab};
 }
-% ID: Step-0 Replanning, Self-feedback, Executor-feedback
+% ID: No-feedback, Self-feedback, Executor-feedback
 \draw[fill=gray!45,draw=gray!70] (.65,0) rectangle (1.05,.815);
 \draw[fill=blue!55,draw=blue!75!black] (1.45,0) rectangle (1.85,.858);
 \draw[fill=teal!65!black,draw=teal!80!black] (2.25,0) rectangle (2.65,.914);
@@ -231,12 +240,12 @@ Self vs. Executor & .003906 & .03125 \\\bottomrule
 \node[above] at (6.3,.938){93.8};
 \node at (5.5,-.12){OOD (double-error)};
 % Legend
-\fill[gray!45] (.75,1.26) rectangle (.92,1.31);
-\node[anchor=west] at (.97,1.285){Step-0};
-\fill[blue!55] (2.7,1.26) rectangle (2.87,1.31);
-\node[anchor=west] at (2.92,1.285){Self fb};
-\fill[teal!65!black] (4.8,1.26) rectangle (4.97,1.31);
-\node[anchor=west] at (5.02,1.285){Executor fb};
+\fill[gray!45] (.75,1.08) rectangle (.92,1.13);
+\node[anchor=west] at (.97,1.105){No fb};
+\fill[blue!55] (2.7,1.08) rectangle (2.87,1.13);
+\node[anchor=west] at (2.92,1.105){Self fb};
+\fill[teal!65!black] (4.8,1.08) rectangle (4.97,1.13);
+\node[anchor=west] at (5.02,1.105){Executor fb};
 \end{tikzpicture}%
 }
 \par\vspace{2pt}\small\textbf{(a) Same-checkpoint ablation}
@@ -268,9 +277,29 @@ Self vs. Executor & .003906 & .03125 \\\bottomrule
 \end{figure}
 
 
-Step-0 outputs are identical across paired grids because the control uses only the original grid prompt. Repair Train/Dev environments and base IDs are disjoint from test. Holm-adjusted $p$-values (ID/OOD) are .265/.0281 (Step-0 vs. Self), .00428/.0000658 (Step-0 vs. Executor), and .0156/.0625 (Self vs. Executor). After correction, Executor improves over Step-0 on both splits and over Self on ID. Self improves over Step-0 on OOD \citep{gridrepo}.
+No-feedback outputs are identical across paired grids because the control ignores the corrupted path; all 324 prompts were audited for no candidate/feedback text and step-0 starts. Repair Train/Dev environments and base IDs are disjoint from test. Table~\ref{tab:ablation} gives raw p-values; Holm-adjusted p-values (ID/OOD) are .265/.0281 (No vs. Self), .00428/.0000658 (No vs. Executor), and .0156/.0625 (Self vs. Executor). Executor beats No-feedback on both splits and Self-feedback on ID, but not OOD after correction; Self-feedback beats No-feedback only on OOD. Figure~\ref{fig:ablation-chart}(a) shows the six rates. The separately trained no-feedback checkpoint is not the same-checkpoint control \citep{gridrepo}.
 
-All ID/OOD candidates start unsuccessful, so assigning zero F1 to the absent valid class caps Macro-F1 at .500. Every OOD candidate ends short of the goal with legal moves, hence 100\% direct feasibility and 0\% success. These results characterize continuation from the end of double-edit paths. The cases below show how retaining a prefix can also retain a detour.
+All ID/OOD candidates are task-unsuccessful, so these binary task-validity sets have no positive examples; their Macro-F1 is not a balanced verifier-quality estimate. \err{goal\_not\_reached} is movement-feasible but unsuccessful and is routed for repair, explaining OOD's 100\% direct feasibility but 0\% success. OOD success does not prove general robustness to double errors; lower OOD optimality reflects detours in preserved prefixes.
+
+\subsection{Token cost of suffix repair}
+The original 531.4 s CPU control matched the live Executor plans. One Self plan differed without changing success. A supplementary CPU replay reproduced the archived same-checkpoint output file byte for byte. We retokenized selected traces without special tokens, counting skipped calls as zero and including failures. Table~\ref{tab:cost} estimates output length, excluding discarded beams and cached Self-feedback diagnoses \citep{gridrepo}.
+
+\begin{table}[!ht]
+\centering\begin{singlespace}\small
+\caption{Estimated Repair output tokens over 162 paired cases per split. Reductions relative to step-0 replanning include paired 95\% bootstrap intervals (10,000 resamples).}
+\label{tab:cost}
+\setlength{\tabcolsep}{3pt}\footnotesize
+\begin{tabular}{lrrrr}
+\toprule
+Method & ID tokens & ID reduction & OOD tokens & OOD reduction \\\midrule
+No-feedback & 3,874 & --- & 3,874 & --- \\
+Self-feedback & 2,626 & 32.2\% [27.4, 36.7] & 2,855 & 26.3\% [21.5, 30.8] \\
+Executor-feedback & 2,568 & 33.7\% [29.3, 37.9] & 2,799 & 27.7\% [23.0, 32.1] \\\bottomrule
+\end{tabular}
+\end{singlespace}
+\end{table}
+
+On OOD, Executor and No-feedback both invoked Repair 162 times. Executor retained 4.36 actions per attempt and generated a mean parsed suffix of 2.71 actions versus 4.35 for replanning. Shorter outputs therefore persisted even with equal call counts. Input totals remained nearly identical (42,514 vs. 42,523) because each call still encoded the grid.
 
 \section{Error Analysis and Repair Case Studies}
 Figure~\ref{fig:cases}(b) shows the two traces; U/D/L/R denote up/down/left/right.
@@ -281,29 +310,32 @@ Figure~\ref{fig:cases}(b) shows the two traces; U/D/L/R denote up/down/left/righ
 \textbf{Case 2 (failed OOD repair).} From $(1,2)$ to $(4,5)$, legal $[U,D]$ returns to start, triggering \err{goal\_not\_reached} at step 2. Repair preserves it and generates $[D,D,D,R,R,R]$, colliding at $(4,4)$ on step 6. Self-feedback instead mislabels step 1 as a collision and emits an unparsable repair. One-shot repair can fail at diagnosis or suffix generation and cannot retry.
 
 \section{Discussion and Conclusion}
-Executor feedback improved success under the tested inference conditions. Repair V6 was trained on executor-localized states, so the result applies to that checkpoint. All V6 evaluations reuse previously exposed test sets. Other limitations include one seed, one grid size, and incomplete backbone screening records. Full-run times were 170.74/272.83/314.73 s (generation/ID/OOD). Branch latency, full-pipeline token usage, Verifier training time, and total team GPU-hours remain unmeasured or unrecorded. A 531.4 s CPU rerun matched all Executor-feedback plans and Self-feedback outcomes. Navigation applications also require perception and adaptation to changing obstacles. A fresh protected set would allow a comparison with bounded iterative repair.
+Executor feedback improves this Flan-T5-base pipeline, but V6 was trained on executor-localized states; the ablation therefore isolates inference-time routing, not training effects. All V6 results are \err{posthoc\_exposed\_test}, not a blind test. Limitations include one seed, one grid size, and a missing four-backbone Dev100 log. Executor-feedback reduced estimated selected output length by 33.7\% on ID and 27.7\% on OOD relative to step-0 replanning. Verifier training time, peak Repair memory and team-wide GPU-hours remain unavailable. Historical CUDA times of 170.74/272.83/314.73 s (generation/ID/OOD) include a legacy branch. Shared timers cannot establish whether shorter outputs reduce latency once verification and beam search are included. Warehouse/GUI use additionally requires perception, dynamic-obstacle handling and independent safety controls; future work is bounded iterative repair on a fresh protected set.
 
 \par\vspace{-5pt}
-\enlargethispage{2\baselineskip}
-\noindent
-\begin{minipage}[t]{.485\linewidth}
-\scriptsize
-\textbf{Individual contributions.} Yujia Wang: \todo{contributions}; Qingyang Li: \todo{contributions}; Xixi Miao: \todo{contributions}. A/B/C workstream-to-author mapping: \todo{confirm}.
-\end{minipage}\hfill
-\begin{minipage}[t]{.485\linewidth}
-\scriptsize
-\textbf{AI use.} ChatGPT assisted with repository/code review, evidence synthesis, drafting, editing and LaTeX. \todo{Confirm additional AI use and final author review.}
-\end{minipage}
+\noindent\textbf{Individual Contributions and AI Use}\par
+\vspace{2pt}
+\begin{singlespace}\footnotesize
+\noindent\textbf{Yujia WANG (Generation and verification):} Led the Generation/Verification workstream, developing and evaluating the trace-based Generator v9 and TextVerifierV9, which identifies the first error in a proposed path. She designed the model prompts and input/output interfaces, and provided checkpoints, training records and support for integration into the final pipeline. \par
+\noindent\textbf{Qingyang Li (Repair model development, pipeline integration and experimental analysis):} Independently designed and implemented the Repair module, iteratively developing Repair V2--V6, including feedback-localized repair, valid-prefix preservation and resume-state suffix generation. Integrated the Generator, Verifier, Repair and Symbolic Executor into the end-to-end pipeline. Implemented the no-feedback baseline, conducted controlled feedback ablation studies and ID/OOD evaluations, and analyzed GPU resources, token consumption and computational costs.\par
+\noindent\textbf{Xixi Miao (Dataset Engineering, Executor, and System Integration):} Led PPNL dataset preprocessing, conversion, environment-level data splitting, and integrity validation. Implemented and validated the path Executor, including movement-rule checking and failure localization. Conducted data integrity audits, SHA-256 verification, and evaluation reproducibility checks. Also coordinated repository migration, code integration, pull-request merging, regression testing, documentation, and the final integration of project results into the poster and research report.\par
+\smallskip
+\noindent\textbf{AI use:} ChatGPT was used to assist with
+code organization, repository review, experimental data
+analysis, language polishing, grammar checking, and
+LaTeX formatting.
+\end{singlespace}
 
-\clearpage
-\vspace{-8pt}
-\begin{singlespace}\scriptsize
-\setstretch{0.84}
-\setlength{\bibsep}{-1pt}
-\setlength{\bibhang}{0.8em}
+\vspace{-5pt}
+\begin{singlespace}\small
+\setstretch{1.0}
+\setlength{\bibsep}{2pt}
+\setlength{\bibhang}{1em}
 \bibliographystyle{plainnat}
-\renewcommand{\bibsection}{}
-\begin{multicols}{2}[\section*{References}]
+\begin{multicols}{2}
+\raggedright
+\setlength{\emergencystretch}{2em}
+\Urlmuskip=0mu plus 1mu
 \interlinepenalty=10000
 \bibliography{reference}
 \end{multicols}
