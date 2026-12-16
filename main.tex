@@ -314,10 +314,14 @@ Executor feedback improves this Flan-T5-base pipeline, but V6 was trained on exe
 \noindent\textbf{Individual Contributions and AI Use}\par
 \vspace{2pt}
 \begin{singlespace}\footnotesize
-\noindent\textbf{Yujia Wang:} [Contribution to be confirmed]. \noindent\textbf\textbf{\textbf{Qingyang Li (Repair model development, pipeline integration and experimental analysis):} Independently designed and implemented the Repair module, iteratively developing Repair V2--V6, including feedback-localized repair, valid-prefix preservation and resume-state suffix generation. Integrated the Generator, Verifier, Repair and Symbolic Executor into the end-to-end pipeline. Implemented the no-feedback baseline, conducted controlled feedback ablation studies and ID/OOD evaluations, and analyzed GPU resources, token consumption and computational costs.\par
-\noindent\textbf{Xixi Miao (Repair, integration and evaluation):} Led the Repair/integration/evaluation workstream, integrating the Resume Trace Repair V6 workflow (valid-prefix preservation, resume-state suffix generation and beam-4 first-action filtering), running Executor-feedback smoke and repair evaluations, and contributing to failure analysis and final pipeline/repository integration.\par
+\noindent\textbf{Yujia WANG (Generation and verification):} Led the Generation/Verification workstream, developing and evaluating the trace-based Generator v9 and TextVerifierV9, which identifies the first error in a proposed path. She designed the model prompts and input/output interfaces, and provided checkpoints, training records and support for integration into the final pipeline. \par
+\noindent\textbf{Qingyang Li (Repair model development, pipeline integration and experimental analysis):} Independently designed and implemented the Repair module, iteratively developing Repair V2--V6, including feedback-localized repair, valid-prefix preservation and resume-state suffix generation. Integrated the Generator, Verifier, Repair and Symbolic Executor into the end-to-end pipeline. Implemented the no-feedback baseline, conducted controlled feedback ablation studies and ID/OOD evaluations, and analyzed GPU resources, token consumption and computational costs.\par
+\noindent\textbf{Xixi Miao (Dataset Engineering, Executor, and System Integration):} Led PPNL dataset preprocessing, conversion, environment-level data splitting, and integrity validation. Implemented and validated the path Executor, including movement-rule checking and failure localization. Conducted data integrity audits, SHA-256 verification, and evaluation reproducibility checks. Also coordinated repository migration, code integration, pull-request merging, regression testing, documentation, and the final integration of project results into the poster and research report.\par
 \smallskip
-\noindent\textbf{AI use:} ChatGPT assisted with repository/code review, evidence synthesis, drafting, editing and LaTeX. \todo{Confirm additional AI use and final author review.}
+\noindent\textbf{AI use:} ChatGPT was used to assist with
+code organization, repository review, experimental data
+analysis, language polishing, grammar checking, and
+LaTeX formatting.
 \end{singlespace}
 
 \vspace{-5pt}
