@@ -39,9 +39,9 @@ Language models can generate plausible navigation plans that fail at a single il
 \end{abstract}
 
 \section{Introduction}
-A language model's fluent action sequence is not necessarily executable. In grid navigation, a single incorrect transition may invalidate the rest of a plan. The PPNL benchmark \citep{aghzal2024} provides a controlled setting for studying this spatial-temporal reasoning problem. Rather than replacing conventional shortest-path search, we study whether a learned planner benefits from explicit feedback.
+In this PPNL-derived task \citep{aghzal2024}, the input is a $6\times6$ grid with a start, goal, and obstacles. The planner outputs up, down, left, and right actions. Success requires legal moves and ending at the goal. Generated candidates measure end-to-end planning, while corrupted reference paths let us compare repair strategies on identical failed inputs.
 
-Our questions are: (1) Does verification-guided repair improve end-to-end success? (2) Does deterministic feedback outperform learned self-diagnosis? (3) Does repair generalize from single-error to double-error candidates? Our contributions are a trace-based planning pipeline, a controlled comparison that holds the repair checkpoint fixed, and paired evaluations with contrasting failure and success cases.
+We ask whether feedback improves end-to-end success, how learned and deterministic diagnoses compare, and how repair performs on paired single-edit and double-edit candidates. We hold the repair checkpoint fixed and examine representative successes and failures.
 
 \section{Related Work and NLP Foundations}
 Transformers use self-attention to contextualize input tokens \citep{vaswani2017}. T5 formulates tasks as text-to-text transformations \citep{raffel2020}; Flan-T5 extends this with instruction tuning \citep{chung2024}, while BART pretrains through denoising reconstruction \citep{lewis2020}. For a grid description $x$ and a target trace $y$, an encoder--decoder model predicts
@@ -54,7 +54,7 @@ Subword tokenization represents coordinates and actions; supervised fine-tuning 
 Chain-of-thought prompting exposes intermediate reasoning \citep{wei2022}, while ReAct interleaves reasoning with environment observations \citep{yao2023}; the PPNL study also evaluates interactive GPT-4 prompting and fine-tuned BART/T5 \citep{aghzal2024}. Self-Refine \citep{madaan2023} and Reflexion \citep{shinn2023} use model-generated feedback to revise outputs. Process supervision provides a related step-level perspective: Lightman et al. evaluate intermediate reasoning steps rather than only final answers \citep{lightman2024verify}. PAL delegates executable computation to an external runtime \citep{gao2023pal}. These works motivate feedback and external checking, but are not direct numerical baselines for our setting. We do not claim novelty in feedback or neuro-symbolic reasoning; instead, we isolate whether feedback source and resume location matter when a shared repair checkpoint preserves a valid prefix and regenerates the suffix.
 
 \section{Methodology: Generate--Verify--Repair}
-The research challenge is error propagation: after the first failed transition, the remaining suffix is no longer trustworthy, while whole-path replanning discards a potentially useful prefix. We therefore study feedback-guided suffix repair, which preserves actions before the diagnosed error and regenerates from the corresponding resume state. A grid is defined by its start, goal, and obstacle cells. Coordinates and step indices are zero-based; legal actions are up, down, left and right. The executor stops at the first \err{invalid\_action\_token}, \err{out\_of\_bounds}, or \err{obstacle\_collision}. If all moves are legal but the goal is not reached, it reports \err{goal\_not\_reached} at step equal to the plan length. Thus, a legal route ending away from the goal is movement-feasible but unsuccessful: the canonical executor returns \texttt{valid=true}, \texttt{success=false}, and the repair adapter treats this terminal condition as a repair trigger. Breadth-first search (BFS) supplies shortest-path references for evaluation, not the learned planner's output.
+The first failed transition makes the remaining actions unreliable. Suffix repair reuses the actions before the diagnosed error and replans from their endpoint. Coordinates and step indices are zero-based. The executor stops at the first \err{invalid\_action\_token}, \err{out\_of\_bounds}, or \err{obstacle\_collision}. If all actions are legal and the route ends away from the goal, it reports \err{goal\_not\_reached} at the plan length. This route is feasible and still requires repair. Breadth-first search (BFS) supplies shortest-path references for training and evaluation.
 
 \begin{figure}[!ht]
 \centering
@@ -70,7 +70,7 @@ The research challenge is error propagation: after the first failed transition, 
 \node[wide] (cand) at (66mm,0) {Candidate trace};
 \node[small] (ver) at (25mm,-18mm) {Verifier (A)\\learned first error};
 \node[small] (exe) at (61mm,-18mm) {Executor (B)\\symbolic first error};
-\node[wide] (repair) at (43mm,-36mm) {Repair V6\\keep prefix; regenerate suffix};
+\node[wide] (repair) at (43mm,-36mm) {Repair stage\\keep prefix; regenerate suffix};
 \node[wide] (final) at (43mm,-51mm) {Final execution};
 \draw[->] (grid)--(gen); \draw[->] (gen)--(cand);
 \draw[->] (cand.south west)--(ver.north east);
@@ -93,40 +93,40 @@ The research challenge is error propagation: after the first failed transition, 
 \node[n] (cand) at (40mm,0) {Candidate trace + grid};
 \node[diag] (ver) at (20mm,-18mm) {A: Self-feedback\\learned first error};
 \node[diag] (exe) at (60mm,-18mm) {B: Executor\\symbolic first error};
-\node[wide] (repair) at (40mm,-36mm) {Repair V6\\regenerate suffix from $s_k$};
-\node[n] (final) at (40mm,-52mm) {Prefix + suffix\\Final execution};
+\node[wide] (control) at (40mm,-31mm) {Controller\\keep prefix\\set start to $s_k$};
+\node[wide] (repair) at (40mm,-47mm) {Repair V6\\generate suffix\\from updated grid};
+\node[n] (final) at (40mm,-63mm) {Prefix + suffix\\Final execution};
 \draw[->] (cand.south west)--(ver.north east);
 \draw[->] (cand.south east)--(exe.north west);
-\draw[->] (ver.south east)--(repair.north west);
-\draw[->] (exe.south west)--(repair.north east);
-\draw[->,dashed] (cand.west) -- ++(-20mm,0) |- (repair.west);
-\node[rotate=90,font=\tiny,fill=white,inner sep=1pt] at (4mm,-18mm) {prefix + grid};
+\draw[->] (ver.south east)--(control.north west);
+\draw[->] (exe.south west)--(control.north east);
+\draw[->,dashed] (cand.west) -- ++(-20mm,0) |- (control.west);
+\node[rotate=90,font=\tiny,fill=white,inner sep=1pt] at (4mm,-17mm) {candidate + grid};
+\draw[->] (control)--(repair);
 \draw[->] (repair)--(final);
 \end{tikzpicture}%
 }
 \par\vspace{2pt}\small\textbf{(b) Feedback-guided suffix repair}
 \end{minipage}
-\caption{Generate--Verify--Repair overview. (a) The Generator creates a candidate; learned verification or symbolic replay supplies feedback for Repair V6, while direct execution bypasses repair. (b) Exactly one diagnosis source is selected per repair call; the original grid and preserved prefix are supplied to Repair before the new suffix is evaluated.}
-\label{fig:pipeline}\label{fig:gvr-architecture}
+\caption{Generate--Verify--Repair overview. (a) Both feedback branches reuse the same candidate. Direct generation bypasses repair. (b) The controller uses one diagnosis source to preserve the prefix and update the start cell. Repair V6 receives the updated grid, and the combined route is executed on the original grid.}
+\label{fig:pipeline}
 \end{figure}
 
-Figure~\ref{fig:pipeline}(a) summarizes the shared candidate and the direct, self-feedback, and executor-feedback branches.
+\textbf{Generate.} The earlier v7 generator emitted a coordinate trace and a separate action list that sometimes disagreed. In v9, a single trace provides the actions and coordinates. The parser checks that each action matches the coordinate change. For example, moving right from $(2,4)$ to $(2,5)$ can pass this check even when $(2,5)$ is blocked.
 
-\textbf{Generate.} Generator v9 produces a trace containing intermediate coordinates and actions, rather than duplicating an independent action string. Actions are parsed from the trace; this makes state-transition consistency checkable without substituting true intermediate states at inference.
+\begin{samepage}
+\textbf{Verify.} TextVerifierV9 reconstructs each landing from the start cell and candidate actions. The trained Verifier v7 step classifier checks illegal actions and boundary violations. A separate scorer from the original Flan-T5-base snapshot compares landings against obstacle coordinates and the final position against the goal. These checks yield the first failure index and reason. The symbolic executor obtains the same fields by replaying the candidate against the grid rules.
+\par
+\end{samepage}
 
-\textbf{Verify.} TextVerifierV9 combines a Flan-T5-derived movement encoder and step head (Verifier v7) with a coordinate scorer from the original Flan-T5-base snapshot. It predicts validity, first-error index and reason. Executor-feedback instead obtains these diagnoses by deterministic replay.
+\textbf{Repair.} The failure index $k$ tells the controller how many actions to preserve. It sets the prompt's start to the prefix endpoint $s_k$. Repair V6 was trained on BFS shortest suffixes from executor-localized states. At inference, it generates four beam candidates from the updated grid. For a collision or boundary violation, the controller rejects suffixes that repeat the diagnosed action on their first step. It concatenates the prefix and the first eligible, parseable suffix, then executes the full path on the original grid.
 
-\textbf{Repair.} Given candidate $a_{0:T-1}$ and diagnosed index $k$, the repair controller retains $a_{0:k-1}$ and resumes at its implied state $s_k$. Repair V6 generates a new suffix $\hat a_{k:}$ conditioned on the resumed grid. The final path is their concatenation. For obstacle-collision or out-of-bounds feedback, beam-4 candidates whose first suffix action repeats the diagnosed illegal action are rejected. All outputs undergo final symbolic execution. A single repair pass is permitted; a correct diagnosis does not ensure a globally feasible suffix.
-
-For the controlled ablation, \method{No-feedback} starts at $k=0$ and receives neither the candidate nor a diagnosis; \method{Self-feedback} uses archived learned diagnoses; \method{Executor-feedback} recomputes symbolic diagnoses. All three share the same Repair V6 checkpoint, candidate rows, trace format, beam-4 decoding and final evaluation. The treatment is feedback-selected localization plus the applicable first-action constraint, not a checkpoint change. Figure~\ref{fig:gvr-architecture}(b) shows the preserved-prefix input and alternative diagnosis sources.
-
-
-
+The ablation shares the checkpoint, candidate rows, decoding, and final evaluator. \method{Step-0 Replanning} (No-feedback) gives Repair V6 the original grid and an empty prefix without a diagnosis. \method{Self-feedback} uses archived learned diagnoses, and \method{Executor-feedback} recomputes symbolic diagnoses (Figure~\ref{fig:pipeline}). Feedback changes the resume location and the applicable first-action filter.
 
 \section{Experimental Setup}
 \textbf{Data.} The standard $6\times6$ PPNL pool contains 25,016 usable examples across 817 environments \citep{ppnlrepo,gridrepo}. Environment-level splitting yields Train 17,510/572, Dev 2,517/82 and held-out 4,989/163 (examples/environments); the sets are disjoint. ID and OOD each contain 162 candidates built from the same 162 base grids; ID introduces one error and OOD introduces two independent errors. Corruptions include substitution, insertion, deletion and premature stopping. ID contains 119 \err{goal\_not\_reached}, 28 \err{obstacle\_collision}, and 15 \err{out\_of\_bounds} cases; all OOD candidates are \err{goal\_not\_reached}. Invalid action tokens appear in verifier training but not these final subsets. OOD therefore changes error composition, not grid size.
 
-\textbf{Models.} An early matched T5-small/BART-base run (seed 42, three epochs, greedy decoding, Train 1,000/Dev 20) selected BART-base on Dev (1/20 vs. 0/20); historical test scores were 0/162 vs. 2/162 and did not guide selection. The final pipeline later switched to Flan-T5-base. The poster reports a four-backbone Dev100 success rate of 31\% for Flan-T5-base, but the per-backbone log is missing; the archived Flan Dev20 result (7/20) is a different run. The final Flan selection is therefore poster-reported but not independently reproducible from archived comparison logs \citep{archiverepo,poster,gridrepo}.
+\textbf{Models.} An early matched run (seed 42, three epochs, greedy decoding, Train 1,000/Dev 20) selected BART-base on Dev (1/20) over T5-small (0/20). After selection, their respective test scores were 2/162 and 0/162. The final pipeline used Flan-T5-base. Its poster-reported score of 31\% came from a four-backbone Dev100 screening with missing per-backbone logs. The archived Flan Dev20 score of 7/20 comes from a separate run \citep{archiverepo,poster,gridrepo}.
 
 \begin{table}[!ht]
 \centering\begin{singlespace}\small
@@ -143,7 +143,7 @@ Resume Repair V6 & 500 & 49$^*$ & Adafactor & $5\cdot10^{-5}$ & 1$^\dagger$ \\\b
 \end{singlespace}
 \end{table}
 
-Table~\ref{tab:train} reports the primary checkpoint settings. Across all runs, the budget was 4,000 training rows (Generator 2,000; Verifier 1,000; Repair 1,000: 500 executor-feedback rows for primary V6 and 500 no-feedback rows for a separate historical baseline) and 200 Dev candidates (100/50/50). Generator and Verifier used an H100 80GB (PyTorch 2.9.1+cu128; Transformers 4.57.6); Generator logged 259.08 s including monitoring and 7.13 GB peak memory, while Verifier elapsed time is unrecorded. The Repair runbook identifies an RTX A6000 server (PyTorch 2.6.0+cu124, Transformers 4.57.6). Generator selected epoch 3 by Dev exact match/loss (66/100 diagnostic successes), and Verifier epoch 2; Verifier training used 150 counterfactual obstacle pairs, inverse-square-root label weighting and pair-loss weight 0.5. Inference is greedy for Generator and beam-4 for Repair, without sampling, with a 128-token cap; model/data SHA-256 values are pinned \citep{archiverepo,gridrepo}.
+Table~\ref{tab:train} reports the primary checkpoint settings. Across all runs, the budget was 4,000 training rows (Generator 2,000; Verifier 1,000; Repair 1,000: 500 executor-feedback rows for primary V6 and 500 no-feedback rows for a separate historical baseline) and 200 Dev candidates (100/50/50). Generator and Verifier used an H100 80GB (PyTorch 2.9.1+cu128; Transformers 4.57.6); Generator logged 259.08 s including monitoring and 7.13 GB peak memory, while Verifier elapsed time is unrecorded. The Repair runbook identifies an RTX A6000 server (PyTorch 2.6.0+cu124, Transformers 4.57.6). Generator selected epoch 3 by Dev exact match/loss, and Verifier epoch 2; Verifier training used 150 counterfactual obstacle pairs, inverse-square-root label weighting and pair-loss weight 0.5. Inference is greedy for Generator and beam-4 for Repair, without sampling, with a 128-token cap; model/data SHA-256 values are pinned \citep{archiverepo,gridrepo}.
 
 \textbf{GPU resource analysis.} Saved training arguments confirm that Resume Repair V6 used one GPU. Three epochs took 294.81 s (0.0819 GPU-hours) for 375 updates at an effective batch size of four (5.092 examples/s). Reapplying the checkpoint tokenizer to the 500 training pairs yielded 131,529 input and 11,629 target tokens per epoch, or 429,474 tokens over training including EOS, with no padding or truncation. This excludes development runs and the separate baseline \citep{gridrepo}.
 
@@ -159,7 +159,7 @@ Table~\ref{tab:e2e} summarizes all three branches on the same Generator v9 candi
 \begin{tabular}{lrrrrrr}
 \toprule
 Method & Success & E2E SR & Feas. & Repair routes & Recovered & Mean Opt. \\\midrule
-Direct & 123/162 & 75.9\% & 75.9\% & 0 & 0 & .987 \\
+Direct Generation & 123/162 & 75.9\% & 75.9\% & 0 & 0 & .987 \\
 Self-feedback & 147/162 & 90.7\% & 90.7\% & 52 & 29 & .966 \\
 Executor-feedback & 153/162 & 94.4\% & 94.4\% & 39 & 30 & .971 \\\bottomrule
 \end{tabular}
@@ -168,6 +168,8 @@ Executor-feedback & 153/162 & 94.4\% & 94.4\% & 39 & 30 & .971 \\\bottomrule
 On this mixed generator cohort (123 initially successful paths and 39 obstacle-collision failures), feasibility equals success because all initial failures are collisions. Self-feedback recovers 29/39 (74.4\%) but regresses five originally successful paths; Executor-feedback recovers 30/39 (76.9\%) without an observed regression, for a net gain of 18.5 percentage points over direct generation. On the same cohort, the learned verifier obtains Macro-F1 .901 and first-error accuracy 94.9\%; the localization denominator is the 39 initially unsuccessful candidates. Repair slightly reduces mean optimality among successful outputs, revealing a trade-off between success and path length. These results are separate from the corrupted-candidate evaluation below \citep{gridrepo}.
 
 \textbf{End-to-end computational cost.} Of 52 Self-feedback routes, two retained prefixes already reached the goal, leaving 50 neural repairs. Reconstructing the verifier cache gives 162 movement checks and 137 coordinate batches (54,459 input tokens). Including 162 Generator calls per method, Direct, Self and Executor required 162, 511 and 201 neural calls, respectively, processing 42,523, 110,214 and 52,848 input tokens. Executor thus gained six successes over Self with 310 fewer neural calls (60.7\% fewer). Calls vary in computational cost \citep{gridrepo}.
+
+\textbf{Generator efficiency on Dev100.} Parsing the saved v7 traces raised diagnostic success from 48/100 to 56/100. Retrained trace-only v9 reached 66/100 on the same inputs. Mean input and generated lengths fell from 286.28 to 262.28 tokens (8.4\%) and from 33.89 to 24.26 tokens (28.4\%), respectively. Counts include EOS and exclude the decoder-start token \citep{genv9dev}.
 
 \subsection{ID/OOD evaluation and same-checkpoint control}
 Table~\ref{tab:idood} reports the frozen corrupted-candidate results. Direct here means executing the corrupted candidate without repair, not direct generation.
@@ -178,8 +180,8 @@ Table~\ref{tab:idood} reports the frozen corrupted-candidate results. Direct her
 \begin{tabular}{llrrrrr}
 \toprule
 Condition & Split & SR & Feas. & Opt. & Macro-F1 & Loc. \\\midrule
-Direct & ID & 0 & 73.5 & -- & -- & -- \\
-Direct & OOD & 0 & 100 & -- & -- & -- \\
+Direct Corrupted Candidate & ID & 0 & 73.5 & -- & -- & -- \\
+Direct Corrupted Candidate & OOD & 0 & 100 & -- & -- & -- \\
 Self & ID & 85.8 & 88.3 & .816 & .494 & 90.7 \\
 Self & OOD & 90.1 & 90.7 & .589 & .498 & 92.0 \\
 Executor & ID & 91.4 & 91.4 & .825 & -- & -- \\
@@ -198,7 +200,7 @@ Executor & OOD & 93.8 & 93.8 & .581 & -- & -- \\\bottomrule
 \begin{tabular}{lrr}
 \toprule
 Condition & ID single-error & OOD double-error \\\midrule
-No-feedback (step 0) & 132 (81.5\%) & 132 (81.5\%) \\
+Step-0 Replanning & 132 (81.5\%) & 132 (81.5\%) \\
 Self-feedback & 139 (85.8\%) & 146 (90.1\%) \\
 Executor-feedback & \textbf{148 (91.4\%)} & \textbf{152 (93.8\%)} \\\midrule
 Pairwise comparison & $p$ (ID) & $p$ (OOD) \\
@@ -209,73 +211,7 @@ Self vs. Executor & .003906 & .03125 \\\bottomrule
 \end{singlespace}
 \end{table}
 
-\begin{figure}[!ht]
-\centering
-\begin{minipage}[t]{.48\linewidth}
-\centering
-\resizebox{\linewidth}{!}{%
-\begin{tikzpicture}[x=.9cm,y=1.8cm,font=\scriptsize,>=Latex]
-\draw[->] (0,0)--(0,1.12) node[above]{Success rate (\%)};
-\draw[->] (0,0)--(7.8,0);
-\foreach \y/\lab in {0/0,0.25/25,0.5/50,0.75/75,1/100}{
-  \draw[gray!35] (0,\y)--(7.55,\y);
-  \node[left] at (0,\y){\lab};
-}
-% ID: No-feedback, Self-feedback, Executor-feedback
-\draw[fill=gray!45,draw=gray!70] (.65,0) rectangle (1.05,.815);
-\draw[fill=blue!55,draw=blue!75!black] (1.45,0) rectangle (1.85,.858);
-\draw[fill=teal!65!black,draw=teal!80!black] (2.25,0) rectangle (2.65,.914);
-\node[above] at (.85,.815){81.5};
-\node[above] at (1.65,.858){85.8};
-\node[above] at (2.45,.914){91.4};
-\node at (1.65,-.12){ID (single-error)};
-% OOD
-\draw[fill=gray!45,draw=gray!70] (4.5,0) rectangle (4.9,.815);
-\draw[fill=blue!55,draw=blue!75!black] (5.3,0) rectangle (5.7,.901);
-\draw[fill=teal!65!black,draw=teal!80!black] (6.1,0) rectangle (6.5,.938);
-\node[above] at (4.7,.815){81.5};
-\node[above] at (5.5,.901){90.1};
-\node[above] at (6.3,.938){93.8};
-\node at (5.5,-.12){OOD (double-error)};
-% Legend
-\fill[gray!45] (.75,1.08) rectangle (.92,1.13);
-\node[anchor=west] at (.97,1.105){No fb};
-\fill[blue!55] (2.7,1.08) rectangle (2.87,1.13);
-\node[anchor=west] at (2.92,1.105){Self fb};
-\fill[teal!65!black] (4.8,1.08) rectangle (4.97,1.13);
-\node[anchor=west] at (5.02,1.105){Executor fb};
-\end{tikzpicture}%
-}
-\par\vspace{2pt}\small\textbf{(a) Same-checkpoint ablation}
-\end{minipage}\hfill
-\begin{minipage}[t]{.48\linewidth}
-\centering
-\resizebox{\linewidth}{!}{%
-\begin{tikzpicture}[scale=.48, font=\small]
-\foreach \x/\y in {2/0,0/2,2/2,3/2,0/4}{\fill[black!55] (\x,-\y) rectangle ++(1,-1);}
-\draw[step=1,gray] (0,0) grid (6,-6); \node[font=\bfseries] at (5.5,-.5){S}; \node[font=\bfseries] at (1.5,-.5){G};
-\draw[very thick,blue!70!black,-{Latex}] (5.5,-.72)--(3.5,-.72);
-\draw[very thick,red!70!black,dashed,-{Latex}] (3.5,-.72)--(2.5,-.72);
-\draw[very thick,teal!70!black,-{Latex}] (3.5,-.3)--(4.5,-.3)--(4.5,-1.5)--(1.5,-1.5)--(1.5,-.7);
-\node at (3,-6.65){(i) Successful repair};
-\begin{scope}[xshift=9cm]
-\foreach \x/\y in {1/0,1/1,4/4,0/5,2/5}{\fill[black!55] (\x,-\y) rectangle ++(1,-1);}
-\draw[step=1,gray] (0,0) grid (6,-6); \node[font=\bfseries] at (2.5,-1.5){S}; \node[font=\bfseries] at (5.5,-4.5){G};
-\draw[very thick,blue!70!black,-{Latex}] (2.3,-1.5)--(2.3,-.5)--(2.7,-.5)--(2.7,-1.5);
-\draw[very thick,teal!70!black,-{Latex}] (2.7,-1.7)--(2.7,-4.5)--(3.5,-4.5);
-\draw[very thick,red!70!black,dashed,-{Latex}] (3.5,-4.5)--(4.5,-4.5);
-\node at (3,-6.65){(ii) New collision};
-\end{scope}
-\end{tikzpicture}%
-}
-\par\vspace{2pt}\small\textbf{(b) Representative repair cases}
-\end{minipage}
-\caption{Results and illustrative repair cases. (a) Same-checkpoint Repair V6 ablation (162 cases per split). (b) Archived successful and failed repairs; gray cells are obstacles, blue is the retained prefix, teal is the generated suffix, and dashed red marks an illegal move.}
-\label{fig:ablation-chart}\label{fig:cases}
-\end{figure}
-
-
-No-feedback outputs are identical across paired grids because the control ignores the corrupted path; all 324 prompts were audited for no candidate/feedback text and step-0 starts. Repair Train/Dev environments and base IDs are disjoint from test. Table~\ref{tab:ablation} gives raw p-values; Holm-adjusted p-values (ID/OOD) are .265/.0281 (No vs. Self), .00428/.0000658 (No vs. Executor), and .0156/.0625 (Self vs. Executor). Executor beats No-feedback on both splits and Self-feedback on ID, but not OOD after correction; Self-feedback beats No-feedback only on OOD. Figure~\ref{fig:ablation-chart}(a) shows the six rates. The separately trained no-feedback checkpoint is not the same-checkpoint control \citep{gridrepo}.
+No-feedback outputs are identical across paired grids because the control ignores the corrupted path; all 324 prompts were audited for no candidate/feedback text and step-0 starts. Repair Train/Dev environments and base IDs are disjoint from test. Table~\ref{tab:ablation} gives raw p-values; Holm-adjusted p-values (ID/OOD) are .265/.0281 (No vs. Self), .00428/.0000658 (No vs. Executor), and .0156/.0625 (Self vs. Executor). Executor beats No-feedback on both splits and Self-feedback on ID, but not OOD after correction; Self-feedback beats No-feedback only on OOD. The separately trained no-feedback checkpoint is not the same-checkpoint control \citep{gridrepo}.
 
 All ID/OOD candidates are task-unsuccessful, so these binary task-validity sets have no positive examples; their Macro-F1 is not a balanced verifier-quality estimate. \err{goal\_not\_reached} is movement-feasible but unsuccessful and is routed for repair, explaining OOD's 100\% direct feasibility but 0\% success. OOD success does not prove general robustness to double errors; lower OOD optimality reflects detours in preserved prefixes.
 
@@ -300,7 +236,31 @@ Executor-feedback & 2,568 & 33.7\% [29.3, 37.9] & 2,799 & 27.7\% [23.0, 32.1] \\
 On OOD, Executor and No-feedback both invoked Repair 162 times. Executor retained 4.36 actions per attempt and generated a mean parsed suffix of 2.71 actions versus 4.35 for replanning. Shorter outputs therefore persisted even with equal call counts. Input totals remained nearly identical (42,514 vs. 42,523) because each call still encoded the grid.
 
 \section{Error Analysis and Repair Case Studies}
-Figure~\ref{fig:cases}(b) shows the two traces; U/D/L/R denote up/down/left/right.
+Figure~\ref{fig:cases} shows the two traces. U/D/L/R denote up/down/left/right.
+
+\begin{figure}[!ht]
+\centering
+\resizebox{.50\linewidth}{!}{%
+\begin{tikzpicture}[scale=.48, font=\small]
+\foreach \x/\y in {2/0,0/2,2/2,3/2,0/4}{\fill[black!55] (\x,-\y) rectangle ++(1,-1);}
+\draw[step=1,gray] (0,0) grid (6,-6); \node[font=\bfseries] at (5.5,-.5){S}; \node[font=\bfseries] at (1.5,-.5){G};
+\draw[very thick,blue!70!black,-{Latex}] (5.5,-.72)--(3.5,-.72);
+\draw[very thick,red!70!black,dashed,-{Latex}] (3.5,-.72)--(2.5,-.72);
+\draw[very thick,teal!70!black,-{Latex}] (3.5,-.3)--(4.5,-.3)--(4.5,-1.5)--(1.5,-1.5)--(1.5,-.7);
+\node at (3,-6.65){(a) Successful repair};
+\begin{scope}[xshift=9cm]
+\foreach \x/\y in {1/0,1/1,4/4,0/5,2/5}{\fill[black!55] (\x,-\y) rectangle ++(1,-1);}
+\draw[step=1,gray] (0,0) grid (6,-6); \node[font=\bfseries] at (2.5,-1.5){S}; \node[font=\bfseries] at (5.5,-4.5){G};
+\draw[very thick,blue!70!black,-{Latex}] (2.3,-1.5)--(2.3,-.5)--(2.7,-.5)--(2.7,-1.5);
+\draw[very thick,teal!70!black,-{Latex}] (2.7,-1.7)--(2.7,-4.5)--(3.5,-4.5);
+\draw[very thick,red!70!black,dashed,-{Latex}] (3.5,-4.5)--(4.5,-4.5);
+\node at (3,-6.65){(b) New collision};
+\end{scope}
+\end{tikzpicture}%
+}
+\caption{Archived repair cases. Gray cells are obstacles, blue is the retained prefix, teal is the generated suffix, and dashed red marks an illegal move.}
+\label{fig:cases}
+\end{figure}
 % The case details originate from the team's historical evaluation archive; do not publish protected rows publicly.
 
 \textbf{Case 1 (successful recovery).} From $(0,5)$ to $(0,1)$, candidate $[L,L,L,L]$ collides at step 2, $(0,2)$. Both feedback sources preserve $[L,L]$ and generate $[R,D,L,L,L,U]$, reaching the goal in eight moves versus BFS six (optimality .75): success is recovered with a detour.
