@@ -10,9 +10,11 @@
 \usepackage{tikz}
 \usepackage{placeins}
 \usepackage{multicol}
+\usepackage{xurl} % allow long URLs to break at safe punctuation points
 \usetikzlibrary{arrows.meta,positioning}
 \usepackage[hidelinks]{hyperref}
 \urlstyle{same}
+\Urlmuskip=0mu plus 1mu
 \newcommand{\method}[1]{\textit{#1}}
 \newcommand{\err}[1]{\texttt{#1}}
 \newcommand{\todo}[1]{\textbf{[Member confirmation required: #1]}}
@@ -295,14 +297,15 @@ Executor feedback improves this Flan-T5-base pipeline, but V6 was trained on exe
 \end{singlespace}
 
 \vspace{-5pt}
-\begin{singlespace}\scriptsize
-\setstretch{0.84}
-\setlength{\bibsep}{-1pt}
-\setlength{\bibhang}{0.8em}
+\begin{singlespace}\small
+\setstretch{1.0}
+\setlength{\bibsep}{2pt}
+\setlength{\bibhang}{1em}
 \bibliographystyle{plainnat}
 \begin{multicols}{2}
 \raggedright
-\setlength{\emergencystretch}{1.5em}
+\setlength{\emergencystretch}{2em}
+\Urlmuskip=0mu plus 1mu
 \interlinepenalty=10000
 \bibliography{reference}
 \end{multicols}
