@@ -56,26 +56,59 @@ The research challenge is error propagation: after the first failed transition, 
 
 \begin{figure}[!ht]
 \centering
-\resizebox{.70\linewidth}{!}{%
-\begin{tikzpicture}[font=\small, node distance=4mm, >=Latex, b/.style={draw,rounded corners=2pt,align=center,inner sep=4pt}, every path/.style={line width=.55pt}]
-\node[b] (g) {Grid};
-\node[b,right=of g] (gen) {Generator v9};
-\node[b,right=of gen] (p) {Candidate path\\+ shared grid context};
-\node[b,below left=7mm and -4mm of p] (v) {TextVerifierV9};
-\node[b,below right=7mm and -4mm of p] (e) {Symbolic executor};
-\node[b,below=19mm of p] (r) {Resume Repair V6\\preserve prefix + generate suffix};
-\node[b,below=of r] (f) {Final executor evaluation};
-\draw[->] (g)--(gen); \draw[->] (gen)--(p); \draw[->] (p)--(v); \draw[->] (p)--(e);
-\draw[->,dashed] (g.north) to[out=90,in=90,looseness=1.1] node[pos=.5,above,font=\scriptsize,fill=white]{shared grid context} (p.north);
-\draw[->] (v)--(r); \draw[->] (e)--(r); \draw[->] (r)--(f);
-\draw[->] (p.east)--++(23mm,0) node[midway,above,font=\scriptsize]{Direct} |- (f.east);
+\begin{minipage}[t]{.48\linewidth}
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\small,>=Latex,
+ n/.style={draw,rounded corners=2pt,align=center,inner sep=2pt,text width=21mm},
+ wide/.style={draw,rounded corners=2pt,align=center,inner sep=2pt,text width=29mm},
+ small/.style={draw,rounded corners=2pt,align=center,inner sep=2pt,text width=24mm}]
+\node[n] (grid) at (10mm,0) {Grid context};
+\node[n] (gen) at (38mm,0) {Generator v9};
+\node[wide] (cand) at (66mm,0) {Candidate trace};
+\node[small] (ver) at (25mm,-18mm) {Verifier (A)\\learned first error};
+\node[small] (exe) at (61mm,-18mm) {Executor (B)\\symbolic first error};
+\node[wide] (repair) at (43mm,-36mm) {Repair V6\\keep prefix; regenerate suffix};
+\node[wide] (final) at (43mm,-51mm) {Final execution};
+\draw[->] (grid)--(gen); \draw[->] (gen)--(cand);
+\draw[->] (cand.south west)--(ver.north east);
+\draw[->] (cand.south east)--(exe.north west);
+\draw[->] (ver.south east)--(repair.north west);
+\draw[->] (exe.south west)--(repair.north east);
+\draw[->] (repair)--(final);
+\draw[->,dashed] (cand.east)--++(3mm,0) |- node[pos=.22,right,font=\tiny,fill=white]{Direct} (final.east);
 \end{tikzpicture}%
 }
-\caption{End-to-end pipeline. The original grid context is shared with verification, execution and repair. The direct branch bypasses feedback and repair; both repair branches reuse the same candidate.}
-\label{fig:pipeline}
+\par\vspace{2pt}\small\textbf{(a) End-to-end pipeline}
+\end{minipage}\hfill
+\begin{minipage}[t]{.48\linewidth}
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\small,>=Latex,
+ n/.style={draw,rounded corners=2pt,align=center,inner sep=2pt,text width=32mm},
+ diag/.style={draw,rounded corners=2pt,align=center,inner sep=2pt,text width=23mm},
+ wide/.style={draw,rounded corners=2pt,align=center,inner sep=2pt,text width=37mm}]
+\node[n] (cand) at (40mm,0) {Candidate trace + grid};
+\node[diag] (ver) at (20mm,-18mm) {A: Self-feedback\\learned first error};
+\node[diag] (exe) at (60mm,-18mm) {B: Executor\\symbolic first error};
+\node[wide] (repair) at (40mm,-36mm) {Repair V6\\regenerate suffix from $s_k$};
+\node[n] (final) at (40mm,-52mm) {Prefix + suffix\\Final execution};
+\draw[->] (cand.south west)--(ver.north east);
+\draw[->] (cand.south east)--(exe.north west);
+\draw[->] (ver.south east)--(repair.north west);
+\draw[->] (exe.south west)--(repair.north east);
+\draw[->,dashed] (cand.west) -- ++(-20mm,0) |- (repair.west);
+\node[rotate=90,font=\tiny,fill=white,inner sep=1pt] at (4mm,-18mm) {prefix + grid};
+\draw[->] (repair)--(final);
+\end{tikzpicture}%
+}
+\par\vspace{2pt}\small\textbf{(b) Feedback-guided suffix repair}
+\end{minipage}
+\caption{Generate--Verify--Repair overview. (a) The Generator creates a candidate; learned verification or symbolic replay supplies feedback for Repair V6, while direct execution bypasses repair. (b) Exactly one diagnosis source is selected per repair call; the original grid and preserved prefix are supplied to Repair before the new suffix is evaluated.}
+\label{fig:pipeline}\label{fig:gvr-architecture}
 \end{figure}
 
-Figure~\ref{fig:pipeline} summarizes the shared candidate and the direct, self-feedback, and executor-feedback branches.
+Figure~\ref{fig:pipeline}(a) summarizes the shared candidate and the direct, self-feedback, and executor-feedback branches.
 
 \textbf{Generate.} Generator v9 produces a trace containing intermediate coordinates and actions, rather than duplicating an independent action string. Actions are parsed from the trace; this makes state-transition consistency checkable without substituting true intermediate states at inference.
 
@@ -83,40 +116,9 @@ Figure~\ref{fig:pipeline} summarizes the shared candidate and the direct, self-f
 
 \textbf{Repair.} Given candidate $a_{0:T-1}$ and diagnosed index $k$, the repair controller retains $a_{0:k-1}$ and resumes at its implied state $s_k$. Repair V6 generates a new suffix $\hat a_{k:}$ conditioned on the resumed grid. The final path is their concatenation. For obstacle-collision or out-of-bounds feedback, beam-4 candidates whose first suffix action repeats the diagnosed illegal action are rejected. All outputs undergo final symbolic execution. A single repair pass is permitted; a correct diagnosis does not ensure a globally feasible suffix.
 
-For the controlled ablation, \method{No-feedback} starts at $k=0$ and receives neither the candidate nor a diagnosis; \method{Self-feedback} uses archived learned diagnoses; \method{Executor-feedback} recomputes symbolic diagnoses. All three share the same Repair V6 checkpoint, candidate rows, trace format, beam-4 decoding and final evaluation. The treatment is feedback-selected localization plus the applicable first-action constraint, not a checkpoint change. Figure~\ref{fig:gvr-architecture} shows the preserved-prefix input and alternative diagnosis sources.
+For the controlled ablation, \method{No-feedback} starts at $k=0$ and receives neither the candidate nor a diagnosis; \method{Self-feedback} uses archived learned diagnoses; \method{Executor-feedback} recomputes symbolic diagnoses. All three share the same Repair V6 checkpoint, candidate rows, trace format, beam-4 decoding and final evaluation. The treatment is feedback-selected localization plus the applicable first-action constraint, not a checkpoint change. Figure~\ref{fig:gvr-architecture}(b) shows the preserved-prefix input and alternative diagnosis sources.
 
-\begin{figure}[!ht]
-\centering
-\resizebox{.90\linewidth}{!}{%
-\begin{tikzpicture}[font=\scriptsize, >=Latex,
-  n/.style={draw,rounded corners=2pt,align=center,minimum height=8mm,text width=27mm,inner sep=3pt},
-  data/.style={n,fill=blue!7},
-  model/.style={n,fill=teal!9},
-  feedback/.style={n,fill=orange!12},
-  every path/.style={line width=.6pt}]
-\node[data] (grid) at (0,1.8) {6$\times$6 grid\\start, goal, obstacles};
-\node[model] (gen) at (3.2,1.8) {Generator v9\\spatially grounded trace};
-\node[data] (cand) at (6.4,1.8) {Candidate trace + grid context\\coordinates, actions, map};
-\draw[->] (grid.east)--(gen.west);
-\draw[->] (gen.east)--(cand.west);
 
-\node[model,text width=33mm] (ver) at (3.2,.15) {Self-feedback (A)\\TextVerifierV9\\learned first-error diagnosis};
-\node[model,text width=33mm] (exe) at (7.8,.15) {Executor-feedback (B)\\Symbolic replay\\deterministic first-error diagnosis};
-\draw[->] (cand.south west)--(ver.north east);
-\draw[->] (cand.south east)--(exe.north);
-\draw[->,dashed] (grid.north) to[out=90,in=90,looseness=1.1] node[pos=.5,above,font=\tiny,fill=white]{shared grid context} (cand.north);
-
-\node[feedback,text width=39mm] (repair) at (5.3,-1.45) {Resume Repair V6\\generate suffix from $s_k$\\beam-4 decoding};
-\node[data] (final) at (9.0,-1.45) {Prefix + suffix\\Final symbolic execution};
-\draw[->] (ver.south east)--(repair.north west);
-\draw[->] (exe.south west)--(repair.north east);
-\draw[->,dashed] (cand.south) -- ++(0,-.55) -| node[pos=.25,above,font=\scriptsize]{prefix + grid} (repair.north);
-\draw[->] (repair.east)--(final.west);
-\end{tikzpicture}%
-}
-\caption{Module-level data flow. The original grid is shared with both diagnosis modules and Repair. Select one diagnosis source per call: A (learned self-feedback) or B (executor feedback). Repair concatenates the preserved prefix with its generated suffix before final execution.}
-\label{fig:gvr-architecture}
-\end{figure}
 
 
 \section{Experimental Setup}
@@ -203,7 +205,10 @@ Self vs. Executor & .003906 & .03125 \\\bottomrule
 
 \begin{figure}[!ht]
 \centering
-\begin{tikzpicture}[x=.9cm,y=2.0cm,font=\scriptsize,>=Latex]
+\begin{minipage}[t]{.48\linewidth}
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[x=.9cm,y=1.8cm,font=\scriptsize,>=Latex]
 \draw[->] (0,0)--(0,1.12) node[above]{Success rate (\%)};
 \draw[->] (0,0)--(7.8,0);
 \foreach \y/\lab in {0/0,0.25/25,0.5/50,0.75/75,1/100}{
@@ -211,62 +216,67 @@ Self vs. Executor & .003906 & .03125 \\\bottomrule
   \node[left] at (0,\y){\lab};
 }
 % ID: No-feedback, Self-feedback, Executor-feedback
-\draw[fill=gray!45,draw=gray!70] (.75,0) rectangle (1.15,.815);
-\draw[fill=blue!55,draw=blue!75!black] (1.25,0) rectangle (1.65,.858);
-\draw[fill=teal!65!black,draw=teal!80!black] (1.75,0) rectangle (2.15,.914);
-\node[above] at (.95,.815){81.5};
-\node[above] at (1.45,.858){85.8};
-\node[above] at (1.95,.914){91.4};
-\node at (1.45,-.12){ID (single-error)};
+\draw[fill=gray!45,draw=gray!70] (.65,0) rectangle (1.05,.815);
+\draw[fill=blue!55,draw=blue!75!black] (1.45,0) rectangle (1.85,.858);
+\draw[fill=teal!65!black,draw=teal!80!black] (2.25,0) rectangle (2.65,.914);
+\node[above] at (.85,.815){81.5};
+\node[above] at (1.65,.858){85.8};
+\node[above] at (2.45,.914){91.4};
+\node at (1.65,-.12){ID (single-error)};
 % OOD
-\draw[fill=gray!45,draw=gray!70] (4.35,0) rectangle (4.75,.815);
-\draw[fill=blue!55,draw=blue!75!black] (4.85,0) rectangle (5.25,.901);
-\draw[fill=teal!65!black,draw=teal!80!black] (5.35,0) rectangle (5.75,.938);
-\node[above] at (4.55,.815){81.5};
-\node[above] at (5.05,.901){90.1};
-\node[above] at (5.55,.938){93.8};
-\node at (5.05,-.12){OOD (double-error)};
+\draw[fill=gray!45,draw=gray!70] (4.5,0) rectangle (4.9,.815);
+\draw[fill=blue!55,draw=blue!75!black] (5.3,0) rectangle (5.7,.901);
+\draw[fill=teal!65!black,draw=teal!80!black] (6.1,0) rectangle (6.5,.938);
+\node[above] at (4.7,.815){81.5};
+\node[above] at (5.5,.901){90.1};
+\node[above] at (6.3,.938){93.8};
+\node at (5.5,-.12){OOD (double-error)};
 % Legend
-\fill[gray!45] (1.15,1.08) rectangle (1.32,1.13);
-\node[anchor=west] at (1.37,1.105){No-feedback};
-\fill[blue!55] (3.05,1.08) rectangle (3.22,1.13);
-\node[anchor=west] at (3.27,1.105){Self-feedback};
-\fill[teal!65!black] (4.95,1.08) rectangle (5.12,1.13);
-\node[anchor=west] at (5.17,1.105){Executor-feedback};
-\end{tikzpicture}
-\caption{Same-checkpoint Repair V6 ablation. Executor-feedback achieves the highest success rate on both paired splits (162 cases per split); values are percentages.}
-\label{fig:ablation-chart}
-\end{figure}
-
-
-No-feedback outputs are identical across paired grids because the control ignores the corrupted path; all 324 prompts were audited for no candidate/feedback text and step-0 starts. Repair Train/Dev environments and base IDs are disjoint from test. Table~\ref{tab:ablation} gives raw p-values; Holm-adjusted p-values (ID/OOD) are .265/.0281 (No vs. Self), .00428/.0000658 (No vs. Executor), and .0156/.0625 (Self vs. Executor). Executor beats No-feedback on both splits and Self-feedback on ID, but not OOD after correction; Self-feedback beats No-feedback only on OOD. Figure~\ref{fig:ablation-chart} shows the six rates. The separately trained no-feedback checkpoint is not the same-checkpoint control \citep{gridrepo}.
-
-All ID/OOD candidates are task-unsuccessful, so these binary task-validity sets have no positive examples; their Macro-F1 is not a balanced verifier-quality estimate. \err{goal\_not\_reached} is movement-feasible but unsuccessful and is routed for repair, explaining OOD's 100\% direct feasibility but 0\% success. OOD success does not prove general robustness to double errors; lower OOD optimality reflects detours in preserved prefixes.
-
-\section{Error Analysis and Repair Case Studies}
-Figure~\ref{fig:cases} shows the two traces; U/D/L/R denote up/down/left/right.
-% The case details originate from the team's historical evaluation archive; do not publish protected rows publicly.
-\begin{figure}[!ht]
+\fill[gray!45] (.75,1.08) rectangle (.92,1.13);
+\node[anchor=west] at (.97,1.105){No fb};
+\fill[blue!55] (2.7,1.08) rectangle (2.87,1.13);
+\node[anchor=west] at (2.92,1.105){Self fb};
+\fill[teal!65!black] (4.8,1.08) rectangle (4.97,1.13);
+\node[anchor=west] at (5.02,1.105){Executor fb};
+\end{tikzpicture}%
+}
+\par\vspace{2pt}\small\textbf{(a) Same-checkpoint ablation}
+\end{minipage}\hfill
+\begin{minipage}[t]{.48\linewidth}
 \centering
+\resizebox{\linewidth}{!}{%
 \begin{tikzpicture}[scale=.48, font=\small]
 \foreach \x/\y in {2/0,0/2,2/2,3/2,0/4}{\fill[black!55] (\x,-\y) rectangle ++(1,-1);}
 \draw[step=1,gray] (0,0) grid (6,-6); \node[font=\bfseries] at (5.5,-.5){S}; \node[font=\bfseries] at (1.5,-.5){G};
 \draw[very thick,blue!70!black,-{Latex}] (5.5,-.72)--(3.5,-.72);
 \draw[very thick,red!70!black,dashed,-{Latex}] (3.5,-.72)--(2.5,-.72);
 \draw[very thick,teal!70!black,-{Latex}] (3.5,-.3)--(4.5,-.3)--(4.5,-1.5)--(1.5,-1.5)--(1.5,-.7);
-\node at (3,-6.65){(a) Successful repair};
+\node at (3,-6.65){(i) Successful repair};
 \begin{scope}[xshift=9cm]
 \foreach \x/\y in {1/0,1/1,4/4,0/5,2/5}{\fill[black!55] (\x,-\y) rectangle ++(1,-1);}
 \draw[step=1,gray] (0,0) grid (6,-6); \node[font=\bfseries] at (2.5,-1.5){S}; \node[font=\bfseries] at (5.5,-4.5){G};
 \draw[very thick,blue!70!black,-{Latex}] (2.3,-1.5)--(2.3,-.5)--(2.7,-.5)--(2.7,-1.5);
 \draw[very thick,teal!70!black,-{Latex}] (2.7,-1.7)--(2.7,-4.5)--(3.5,-4.5);
 \draw[very thick,red!70!black,dashed,-{Latex}] (3.5,-4.5)--(4.5,-4.5);
-\node at (3,-6.65){(b) New collision};
+\node at (3,-6.65){(ii) New collision};
 \end{scope}
-\end{tikzpicture}
-\caption{Archived repair cases. Gray cells are obstacles; blue is the retained prefix, green the generated suffix, and dashed red an illegal move.}
-\label{fig:cases}
+\end{tikzpicture}%
+}
+\par\vspace{2pt}\small\textbf{(b) Representative repair cases}
+\end{minipage}
+\caption{Results and illustrative repair cases. (a) Same-checkpoint Repair V6 ablation (162 cases per split). (b) Archived successful and failed repairs; gray cells are obstacles, blue is the retained prefix, teal is the generated suffix, and dashed red marks an illegal move.}
+\label{fig:ablation-chart}\label{fig:cases}
 \end{figure}
+
+
+No-feedback outputs are identical across paired grids because the control ignores the corrupted path; all 324 prompts were audited for no candidate/feedback text and step-0 starts. Repair Train/Dev environments and base IDs are disjoint from test. Table~\ref{tab:ablation} gives raw p-values; Holm-adjusted p-values (ID/OOD) are .265/.0281 (No vs. Self), .00428/.0000658 (No vs. Executor), and .0156/.0625 (Self vs. Executor). Executor beats No-feedback on both splits and Self-feedback on ID, but not OOD after correction; Self-feedback beats No-feedback only on OOD. Figure~\ref{fig:ablation-chart}(a) shows the six rates. The separately trained no-feedback checkpoint is not the same-checkpoint control \citep{gridrepo}.
+
+All ID/OOD candidates are task-unsuccessful, so these binary task-validity sets have no positive examples; their Macro-F1 is not a balanced verifier-quality estimate. \err{goal\_not\_reached} is movement-feasible but unsuccessful and is routed for repair, explaining OOD's 100\% direct feasibility but 0\% success. OOD success does not prove general robustness to double errors; lower OOD optimality reflects detours in preserved prefixes.
+
+\section{Error Analysis and Repair Case Studies}
+Figure~\ref{fig:cases}(b) shows the two traces; U/D/L/R denote up/down/left/right.
+% The case details originate from the team's historical evaluation archive; do not publish protected rows publicly.
+
 \textbf{Case 1 (successful recovery).} From $(0,5)$ to $(0,1)$, candidate $[L,L,L,L]$ collides at step 2, $(0,2)$. Both feedback sources preserve $[L,L]$ and generate $[R,D,L,L,L,U]$, reaching the goal in eight moves versus BFS six (optimality .75): success is recovered with a detour.
 
 \textbf{Case 2 (failed OOD repair).} From $(1,2)$ to $(4,5)$, legal $[U,D]$ returns to start, triggering \err{goal\_not\_reached} at step 2. Repair preserves it and generates $[D,D,D,R,R,R]$, colliding at $(4,4)$ on step 6. Self-feedback instead mislabels step 1 as a collision and emits an unparsable repair. One-shot repair can fail at diagnosis or suffix generation and cannot retry.
@@ -281,10 +291,11 @@ Yujia Wang: \todo{contributions}; Qingyang Li: \todo{contributions}; Xixi Miao: 
 AI use: ChatGPT assisted with repository/code review, evidence synthesis, drafting, editing and LaTeX. \todo{Confirm additional AI use and final author review.}
 \end{singlespace}
 
+\clearpage
 \vspace{-8pt}
 \begin{singlespace}\scriptsize
-\setstretch{0.92}
-\setlength{\bibsep}{-0.5pt}
+\setstretch{0.84}
+\setlength{\bibsep}{-1pt}
 \setlength{\bibhang}{0.8em}
 \bibliographystyle{plainnat}
 \begin{multicols}{2}
