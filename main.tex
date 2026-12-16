@@ -284,12 +284,17 @@ Figure~\ref{fig:cases}(b) shows the two traces; U/D/L/R denote up/down/left/righ
 \section{Discussion and Conclusion}
 Executor feedback improves this Flan-T5-base pipeline, but V6 was trained on executor-localized states; the ablation therefore isolates inference-time routing, not training effects. All V6 results are \err{posthoc\_exposed\_test}, not a blind test. Limitations include one seed, one grid size, and a missing four-backbone Dev100 log. Resource records omit Verifier time, total GPU-hours and per-call tokens. Full-run times were 170.74/272.83/314.73 s (generation/ID/OOD), not branch latencies; 128 is a token cap. A 531.4 s CPU rerun matched Executor-feedback plans; one Self-feedback sequence differed but had the same outcome. Warehouse/GUI use additionally requires perception, dynamic-obstacle handling and independent safety controls; future work is bounded iterative repair on a fresh protected set.
 
-\section*{Individual Contributions and AI Use}
-\begin{singlespace}\small
-Yujia Wang: \todo{contributions}; Qingyang Li: \todo{contributions}; Xixi Miao: \todo{contributions}. A/B/C workstream-to-author mapping: \todo{confirm}.
-
-AI use: ChatGPT assisted with repository/code review, evidence synthesis, drafting, editing and LaTeX. \todo{Confirm additional AI use and final author review.}
-\end{singlespace}
+\par\vspace{-5pt}
+\enlargethispage{2\baselineskip}
+\noindent
+\begin{minipage}[t]{.485\linewidth}
+\scriptsize
+\textbf{Individual contributions.} Yujia Wang: \todo{contributions}; Qingyang Li: \todo{contributions}; Xixi Miao: \todo{contributions}. A/B/C workstream-to-author mapping: \todo{confirm}.
+\end{minipage}\hfill
+\begin{minipage}[t]{.485\linewidth}
+\scriptsize
+\textbf{AI use.} ChatGPT assisted with repository/code review, evidence synthesis, drafting, editing and LaTeX. \todo{Confirm additional AI use and final author review.}
+\end{minipage}
 
 \clearpage
 \vspace{-8pt}
