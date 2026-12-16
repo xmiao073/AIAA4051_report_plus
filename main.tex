@@ -23,6 +23,12 @@ Xixi Miao\\Student ID: \todo{50025799}}
 % The syllabus specifies double-spaced prose. Tables and bibliography retain compact typesetting.
 \setstretch{1.82} % 10pt course font with 11pt base leading -> approximately 20pt (double spacing)
 \raggedbottom
+% Compact float spacing preserves double-spaced prose while reducing layout waste.
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{7pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{3pt}
+\setlength{\belowcaptionskip}{0pt}
 \begin{abstract}
 Language models can generate plausible navigation plans that fail at a single illegal move or stop before the goal. We investigate whether first-error feedback improves path repair on a PPNL-derived $6\times6$ grid benchmark. Our generate--verify--repair system combines Generator v9, TextVerifierV9, Resume Trace Repair V6 and a symbolic executor. On 162 generator inputs, direct generation succeeds in 75.9\% of cases, self-feedback repair in 90.7\%, and executor-feedback repair in 94.4\%. A separate paired, same-checkpoint ablation yields 91.4\% (ID) and 93.8\% (OOD) for executor feedback, versus 81.5\% for step-0 replanning on both splits. Exact paired McNemar tests support these gains. Case studies reveal that accurate localization can enable recovery but does not guarantee a collision-free or shortest suffix. The final V6 results are retrospective evaluations of previously exposed test sets, not a new blind test.
 \end{abstract}
@@ -73,36 +79,32 @@ For the controlled ablation, \method{No-feedback} starts at $k=0$ without the ca
 
 \begin{figure}[!ht]
 \centering
-\resizebox{\linewidth}{!}{%
+\resizebox{.94\linewidth}{!}{%
 \begin{tikzpicture}[font=\scriptsize, >=Latex,
-  n/.style={draw,rounded corners=2pt,align=center,minimum height=8mm,minimum width=25mm,inner sep=3pt},
+  n/.style={draw,rounded corners=2pt,align=center,minimum height=8mm,text width=27mm,inner sep=3pt},
   data/.style={n,fill=blue!7},
   model/.style={n,fill=teal!9},
   feedback/.style={n,fill=orange!12},
-  every path/.style={line width=.65pt}]
-\node[data] (grid) at (1.4,2.6) {6$\times$6 grid\\start, goal, obstacles};
-\node[model] (gen) at (4.7,2.6) {Generator v9\\spatially grounded trace};
-\node[data] (cand) at (8.0,2.6) {Candidate trace\\coordinates + actions};
-\draw[->] (grid)--(gen); \draw[->] (gen)--(cand);
+  every path/.style={line width=.6pt}]
+\node[data] (grid) at (0,1.8) {6$\times$6 grid\\start, goal, obstacles};
+\node[model] (gen) at (3.2,1.8) {Generator v9\\spatially grounded trace};
+\node[data] (cand) at (6.4,1.8) {Candidate trace\\coordinates + actions};
+\draw[->] (grid.east)--(gen.west);
+\draw[->] (gen.east)--(cand.west);
 
-\node[model] (ver) at (3.2,1.0) {TextVerifierV9\\movement encoder + step head\\+ coordinate scorer};
-\node[model] (exe) at (6.6,1.0) {Symbolic executor\\deterministic replay};
-\node[feedback] (diag) at (10.0,1.0) {First-error diagnosis\\validity, index $k$, reason};
-\draw[->] (cand.south west) -- (ver.north);
-\draw[->] (cand.south) -- (exe.north);
-\draw[->] (ver.east) -- node[above,sloped]{Self-feedback} (diag.west);
-\draw[->] (exe.east) -- node[below,sloped]{Executor-feedback} (diag.south west);
+\node[model,text width=33mm] (ver) at (3.2,.15) {Self-feedback\\TextVerifierV9\\learned first-error diagnosis};
+\node[model,text width=33mm] (exe) at (7.8,.15) {Executor-feedback\\Symbolic replay\\deterministic first-error diagnosis};
+\draw[->] (cand.south west)--(ver.north east);
+\draw[->] (cand.south east)--(exe.north);
 
-\node[data] (prefix) at (2.0,-.7) {Retain valid prefix\\resume at state $s_k$};
-\node[model] (repair) at (5.4,-.7) {Resume Repair V6\\beam-4 suffix generation};
-\node[data] (concat) at (8.7,-.7) {Prefix + generated suffix};
-\node[feedback] (final) at (12.0,-.7) {Final symbolic\\execution};
-\draw[->] (cand.south east) -- ++(0,-.55) -| (prefix.north);
-\draw[->] (diag.south) -- ++(0,-.55) -| (prefix.north east);
-\draw[->] (prefix)--(repair); \draw[->] (repair)--(concat); \draw[->] (concat)--(final);
+\node[feedback,text width=39mm] (repair) at (5.3,-1.45) {Resume Repair V6\\retain valid prefix at $s_k$\\beam-4 suffix generation};
+\node[data] (final) at (9.0,-1.45) {Final symbolic\\execution};
+\draw[->] (ver.south east)--(repair.north west);
+\draw[->] (exe.south west)--(repair.north east);
+\draw[->] (repair.east)--(final.west);
 \end{tikzpicture}%
 }
-\caption{Module-level view of the Generate--Verify--Repair system. Self-feedback uses the learned diagnosis, whereas Executor-feedback uses deterministic replay; both condition suffix repair on the selected resume state.}
+\caption{Module-level view of the Generate--Verify--Repair system. The two diagnosis sources are alternatives: learned self-feedback or deterministic executor feedback. The selected first-error index conditions prefix-preserving suffix repair.}
 \label{fig:gvr-architecture}
 \end{figure}
 
@@ -187,23 +189,22 @@ Self vs. Executor & .003906 & .03125 \\\bottomrule
 
 \begin{figure}[!ht]
 \centering
-\begin{tikzpicture}[x=1cm,y=3.15cm,font=\scriptsize,>=Latex]
-% Axes and light reference grid
-\draw[->] (0,0)--(0,1.12) node[above]{Success rate};
+\begin{tikzpicture}[x=.9cm,y=2.5cm,font=\scriptsize,>=Latex]
+\draw[->] (0,0)--(0,1.12) node[above]{Success rate (\%)};
 \draw[->] (0,0)--(7.8,0);
 \foreach \y/\lab in {0/0,0.25/25,0.5/50,0.75/75,1/100}{
   \draw[gray!35] (0,\y)--(7.55,\y);
   \node[left] at (0,\y){\lab};
 }
-% ID bars: No-feedback, Self-feedback, Executor-feedback
-\draw[fill=gray!45,draw=gray!70] (0.75,0) rectangle (1.15,.815);
+% ID: No-feedback, Self-feedback, Executor-feedback
+\draw[fill=gray!45,draw=gray!70] (.75,0) rectangle (1.15,.815);
 \draw[fill=blue!55,draw=blue!75!black] (1.25,0) rectangle (1.65,.858);
 \draw[fill=teal!65!black,draw=teal!80!black] (1.75,0) rectangle (2.15,.914);
 \node[above] at (.95,.815){81.5};
 \node[above] at (1.45,.858){85.8};
 \node[above] at (1.95,.914){91.4};
 \node at (1.45,-.12){ID (single-error)};
-% OOD bars
+% OOD
 \draw[fill=gray!45,draw=gray!70] (4.35,0) rectangle (4.75,.815);
 \draw[fill=blue!55,draw=blue!75!black] (4.85,0) rectangle (5.25,.901);
 \draw[fill=teal!65!black,draw=teal!80!black] (5.35,0) rectangle (5.75,.938);
@@ -256,18 +257,21 @@ OOD direct feasibility is 100\% but success is zero: all candidates stop before 
 \textbf{Case 2 (failed OOD repair).} Start $(1,2)$, goal $(4,5)$. Candidate $[U,D]$ is feasible but returns to the start. Executor correctly reports \err{goal\_not\_reached} at step 2. Repair retains $[U,D]$ and generates $[D,D,D,R,R,R]$. The new path collides at step 6 at $(4,4)$. Self-feedback instead mislabels step 1 as a collision and produces an unparsable repair. These failures separate incorrect diagnosis from faulty suffix generation even with correct feedback. One-shot repair offers no second chance to correct the new collision.
 
 \section{Discussion and Conclusion}
-Executor-grounded feedback improves task completion for the tested fixed model, without observed end-to-end regressions. However, Repair V6 was trained on executor-localized states; the ablation isolates inference-time operation, not balanced-training effects. All V6 test sets were previously exposed; a fresh blind evaluation is not claimed. Other limitations include one seed, one grid size, incomplete matched cross-family selection evidence, and missing Repair hardware/accounting details. For the 162-case generation cohort, the 162 Generator outputs are shared across conditions: Direct adds no verifier or repair calls, Self-feedback adds 162 learned-verifier evaluations and 52 repair attempts, and Executor-feedback adds symbolic replay and 39 repair attempts. The aggregate archive does not contain per-call token-ID lengths or matched branch latency. Thus exact input/output token totals and a latency comparison cannot be reconstructed; the 128-token generation limit is a cap, not observed consumption. The separate controlled-ablation reproduction ran on CPU float32 in 531.4 seconds; it is not a GPU-hours measure for model training. The results do not establish superiority on arbitrary navigation environments.
+Executor-grounded feedback improves completion for this fixed model without observed end-to-end regressions. Because Repair V6 was trained on executor-localized states, the ablation isolates inference-time feedback, not balanced-training effects. All V6 sets were previously exposed; no blind test is claimed. Limitations include one seed and grid size, incomplete matched backbone evidence, and missing Repair resource records. Across 162 shared Generator outputs, Direct adds no verifier or repair calls; Self-feedback adds 162 verifier evaluations and 52 repairs; Executor-feedback adds symbolic replay and 39 repairs. Archived aggregates lack per-call token lengths and matched branch latency, so exact token totals and latency cannot be reconstructed; 128 tokens is a generation cap, not observed use. The 531.4-second CPU reproduction concerns the ablation, not model-training GPU-hours. Generalization beyond this benchmark remains untested.
 
 A useful next experiment would compare one-shot and bounded iterative repair under matched inference budgets on a fresh protected set, measuring both success and optimality. In conclusion, symbolic execution is valuable as both a final evaluator and a source of actionable feedback: the archived system improves from 75.9\% to 94.4\%, and the controlled ablation supports verified localization over whole-path replanning on both paired conditions.
 
 \section*{Individual Contributions and AI Use}
+\begin{singlespace}\small
 % TODO: replace the following placeholders after the three members confirm their work.
 Yujia Wang: \todo{individual contribution}. Qingyang Li: \todo{individual contribution}. Xixi Miao: \todo{individual contribution}. Documented workstreams are A: data, executor and audits; B: Generator, Verifier and training provenance; C: Repair, integration and evaluation. Confirm the mapping before submission.
 
 Generative AI (ChatGPT) assisted drafting, source synthesis, language editing and LaTeX preparation. The authors must verify the text, evidence and contributions independently before submission, consistent with the course AI policy.
+\end{singlespace}
 
-\begin{singlespace}\small
-\setlength{\bibsep}{2pt}
+\begin{singlespace}\footnotesize
+\setlength{\bibsep}{0pt}
+\setlength{\bibhang}{1em}
 \bibliographystyle{plainnat}
 \bibliography{reference}
 \end{singlespace}
