@@ -17,9 +17,9 @@
 \newcommand{\err}[1]{\texttt{#1}}
 \newcommand{\todo}[1]{\textbf{[Member confirmation required: #1]}}
 \title{Grid Path Planning with Feedback\\\large Controlled Comparison of Whole-Path Replanning and Feedback-Guided Suffix Repair}
-\author{Yujia Wang\\HKUST (Guangzhou) \And
-Qingyang Li\\HKUST (Guangzhou) \And
-Xixi Miao\\HKUST (Guangzhou)}
+\author{Yujia Wang\\50025244 \And
+Qingyang Li\\50028038 \And
+Xixi Miao\\50025799}
 \date{AIAA4051 -- Natural Language Processing}
 \begin{document}
 \maketitle
@@ -141,7 +141,9 @@ Resume Repair V6 & 500 & 49$^*$ & Adafactor & $5\cdot10^{-5}$ & 1$^\dagger$ \\\b
 \end{singlespace}
 \end{table}
 
-Table~\ref{tab:train} reports the primary checkpoint settings. Across all runs, the budget was 4,000 training rows (Generator 2,000; Verifier 1,000; Repair 1,000: 500 executor-feedback rows for primary V6 and 500 no-feedback rows for a separate historical baseline) and 200 Dev candidates (100/50/50). Generator and Verifier used an H100 80GB (PyTorch 2.9.1+cu128; Transformers 4.57.6); Generator logged 259.08 s including monitoring and 7.13 GB peak memory, while Verifier elapsed time is unrecorded. The Repair runbook identifies an A6000 server (PyTorch 2.6.0+cu124; Transformers 4.57.6) and 294.81 s training. No consolidated team GPU-hour ledger is available. Generator selected epoch 3 by Dev exact match/loss (66/100 diagnostic successes), and Verifier epoch 2; Verifier training used 150 counterfactual obstacle pairs, inverse-square-root label weighting and pair-loss weight 0.5. Inference is greedy for Generator and beam-4 for Repair, without sampling, with a 128-token cap; model/data SHA-256 values are pinned \citep{archiverepo,gridrepo}.
+Table~\ref{tab:train} reports the primary checkpoint settings. Across all runs, the budget was 4,000 training rows (Generator 2,000; Verifier 1,000; Repair 1,000: 500 executor-feedback rows for primary V6 and 500 no-feedback rows for a separate historical baseline) and 200 Dev candidates (100/50/50). Generator and Verifier used an H100 80GB (PyTorch 2.9.1+cu128; Transformers 4.57.6); Generator logged 259.08 s including monitoring and 7.13 GB peak memory, while Verifier elapsed time is unrecorded. The Repair runbook identifies an RTX A6000 server (PyTorch 2.6.0+cu124, Transformers 4.57.6). Generator selected epoch 3 by Dev exact match/loss (66/100 diagnostic successes), and Verifier epoch 2; Verifier training used 150 counterfactual obstacle pairs, inverse-square-root label weighting and pair-loss weight 0.5. Inference is greedy for Generator and beam-4 for Repair, without sampling, with a 128-token cap; model/data SHA-256 values are pinned \citep{archiverepo,gridrepo}.
+
+\textbf{GPU resource analysis.} Saved training arguments confirm that Resume Repair V6 used one GPU. Three epochs took 294.81 s (0.0819 GPU-hours) for 375 updates at an effective batch size of four (5.092 examples/s). Reapplying the checkpoint tokenizer to the 500 training pairs yielded 131,529 input and 11,629 target tokens per epoch, or 429,474 tokens over training including EOS, with no padding or truncation. This excludes development runs and the separate baseline \citep{gridrepo}.
 
 \textbf{Metrics.} Success requires reaching the goal legally; feasibility requires legal movements only. Optimality is $L_{\rm BFS}/L_{\rm plan}$ averaged over successful plans. Verification Macro-F1 averages task-valid/task-invalid class F1; first-error accuracy is exact step localization on task-invalid candidates (including the terminal step for \err{goal\_not\_reached}). Repair SR divides recovered initially unsuccessful candidates by all initially unsuccessful candidates; E2E SR divides final successes by all original inputs. All V6 test outputs are labeled \err{posthoc\_exposed\_test}.
 
@@ -154,14 +156,16 @@ Table~\ref{tab:e2e} summarizes all three branches on the same Generator v9 candi
 \label{tab:e2e}
 \begin{tabular}{lrrrrrr}
 \toprule
-Method & Success & E2E SR & Feas. & Repair attempts & Recovered failures & Mean Opt. \\\midrule
+Method & Success & E2E SR & Feas. & Repair routes & Recovered & Mean Opt. \\\midrule
 Direct & 123/162 & 75.9\% & 75.9\% & 0 & 0 & .987 \\
 Self-feedback & 147/162 & 90.7\% & 90.7\% & 52 & 29 & .966 \\
 Executor-feedback & 153/162 & 94.4\% & 94.4\% & 39 & 30 & .971 \\\bottomrule
 \end{tabular}
 \end{singlespace}
 \end{table}
-On this mixed generator cohort (123 initially successful paths and 39 obstacle-collision failures), feasibility equals success because all initial failures are collisions. Self-feedback recovers 29/39 (74.4\%) but regresses five originally successful paths; Executor-feedback recovers 30/39 (76.9\%) without an observed regression, for a net gain of 18.5 percentage points over direct generation. On the same cohort, the learned verifier obtains Macro-F1 .901 and first-error accuracy 94.9\%; the localization denominator is the 39 initially unsuccessful candidates. Repair slightly reduces mean optimality among successful outputs, revealing a success--efficiency trade-off. These results are separate from the corrupted-candidate evaluation below \citep{gridrepo}.
+On this mixed generator cohort (123 initially successful paths and 39 obstacle-collision failures), feasibility equals success because all initial failures are collisions. Self-feedback recovers 29/39 (74.4\%) but regresses five originally successful paths; Executor-feedback recovers 30/39 (76.9\%) without an observed regression, for a net gain of 18.5 percentage points over direct generation. On the same cohort, the learned verifier obtains Macro-F1 .901 and first-error accuracy 94.9\%; the localization denominator is the 39 initially unsuccessful candidates. Repair slightly reduces mean optimality among successful outputs, revealing a trade-off between success and path length. These results are separate from the corrupted-candidate evaluation below \citep{gridrepo}.
+
+\textbf{End-to-end computational cost.} Of 52 Self-feedback routes, two retained prefixes already reached the goal, leaving 50 neural repairs. Reconstructing the verifier cache gives 162 movement checks and 137 coordinate batches (54,459 input tokens). Including 162 Generator calls per method, Direct, Self and Executor required 162, 511 and 201 neural calls, respectively, processing 42,523, 110,214 and 52,848 input tokens. Executor thus gained six successes over Self with 310 fewer neural calls (60.7\% fewer). Calls vary in computational cost \citep{gridrepo}.
 
 \subsection{ID/OOD evaluation and same-checkpoint control}
 Table~\ref{tab:idood} reports the frozen corrupted-candidate results. Direct here means executing the corrupted candidate without repair, not direct generation.
@@ -273,6 +277,26 @@ No-feedback outputs are identical across paired grids because the control ignore
 
 All ID/OOD candidates are task-unsuccessful, so these binary task-validity sets have no positive examples; their Macro-F1 is not a balanced verifier-quality estimate. \err{goal\_not\_reached} is movement-feasible but unsuccessful and is routed for repair, explaining OOD's 100\% direct feasibility but 0\% success. OOD success does not prove general robustness to double errors; lower OOD optimality reflects detours in preserved prefixes.
 
+\subsection{Token cost of suffix repair}
+The original 531.4 s CPU control matched the live Executor plans. One Self plan differed without changing success. A supplementary CPU replay reproduced the archived same-checkpoint output file byte for byte. We retokenized selected traces without special tokens, counting skipped calls as zero and including failures. Table~\ref{tab:cost} estimates output length, excluding discarded beams and cached Self-feedback diagnoses \citep{gridrepo}.
+
+\begin{table}[!ht]
+\centering\begin{singlespace}\small
+\caption{Estimated Repair output tokens over 162 paired cases per split. Reductions relative to step-0 replanning include paired 95\% bootstrap intervals (10,000 resamples).}
+\label{tab:cost}
+\setlength{\tabcolsep}{3pt}\footnotesize
+\begin{tabular}{lrrrr}
+\toprule
+Method & ID tokens & ID reduction & OOD tokens & OOD reduction \\\midrule
+No-feedback & 3,874 & --- & 3,874 & --- \\
+Self-feedback & 2,626 & 32.2\% [27.4, 36.7] & 2,855 & 26.3\% [21.5, 30.8] \\
+Executor-feedback & 2,568 & 33.7\% [29.3, 37.9] & 2,799 & 27.7\% [23.0, 32.1] \\\bottomrule
+\end{tabular}
+\end{singlespace}
+\end{table}
+
+On OOD, Executor and No-feedback both invoked Repair 162 times. Executor retained 4.36 actions per attempt and generated a mean parsed suffix of 2.71 actions versus 4.35 for replanning. Shorter outputs therefore persisted even with equal call counts. Input totals remained nearly identical (42,514 vs. 42,523) because each call still encoded the grid.
+
 \section{Error Analysis and Repair Case Studies}
 Figure~\ref{fig:cases}(b) shows the two traces; U/D/L/R denote up/down/left/right.
 % The case details originate from the team's historical evaluation archive; do not publish protected rows publicly.
@@ -282,7 +306,7 @@ Figure~\ref{fig:cases}(b) shows the two traces; U/D/L/R denote up/down/left/righ
 \textbf{Case 2 (failed OOD repair).} From $(1,2)$ to $(4,5)$, legal $[U,D]$ returns to start, triggering \err{goal\_not\_reached} at step 2. Repair preserves it and generates $[D,D,D,R,R,R]$, colliding at $(4,4)$ on step 6. Self-feedback instead mislabels step 1 as a collision and emits an unparsable repair. One-shot repair can fail at diagnosis or suffix generation and cannot retry.
 
 \section{Discussion and Conclusion}
-Executor feedback improves this Flan-T5-base pipeline, but V6 was trained on executor-localized states; the ablation therefore isolates inference-time routing, not training effects. All V6 results are \err{posthoc\_exposed\_test}, not a blind test. Limitations include one seed, one grid size, and a missing four-backbone Dev100 log. Resource records omit Verifier time, total GPU-hours and per-call tokens. Full-run times were 170.74/272.83/314.73 s (generation/ID/OOD), not branch latencies; 128 is a token cap. A 531.4 s CPU rerun matched Executor-feedback plans; one Self-feedback sequence differed but had the same outcome. Warehouse/GUI use additionally requires perception, dynamic-obstacle handling and independent safety controls; future work is bounded iterative repair on a fresh protected set.
+Executor feedback improves this Flan-T5-base pipeline, but V6 was trained on executor-localized states; the ablation therefore isolates inference-time routing, not training effects. All V6 results are \err{posthoc\_exposed\_test}, not a blind test. Limitations include one seed, one grid size, and a missing four-backbone Dev100 log. Executor-feedback reduced estimated selected output length by 33.7\% on ID and 27.7\% on OOD relative to step-0 replanning. Verifier training time, peak Repair memory and team-wide GPU-hours remain unavailable. Historical CUDA times of 170.74/272.83/314.73 s (generation/ID/OOD) include a legacy branch. Shared timers cannot establish whether shorter outputs reduce latency once verification and beam search are included. Warehouse/GUI use additionally requires perception, dynamic-obstacle handling and independent safety controls; future work is bounded iterative repair on a fresh protected set.
 
 \par\vspace{-5pt}
 \noindent\textbf{Individual Contributions and AI Use}\par
